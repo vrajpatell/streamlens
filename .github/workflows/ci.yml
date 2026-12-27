@@ -21,9 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --extra ui --extra video --extra mcp
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
@@ -34,11 +34,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --extra ui
       - run: npm ci
       - run: npm run build
@@ -47,7 +47,7 @@ jobs:
       # The client tests talk to a real Python server.
       - run: npm test
         env: { STREAMLENS_PYTHON: "${{ github.workspace }}/.venv/bin/python" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dashboard
           path: src/streamlens/server/static
@@ -65,11 +65,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { python-version: "${{ matrix.python }}" }
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with: { name: dashboard, path: src/streamlens/server/static }
       - run: uv sync --locked --extra ui --extra video --extra mcp
       - if: ${{ !matrix.coverage }}
@@ -85,12 +85,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/download-artifact@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v8
         with: { name: dashboard, path: src/streamlens/server/static }
       - run: uv sync --locked --extra ui
       - run: npm ci
@@ -99,7 +99,7 @@ jobs:
       - run: npm run e2e -- --trace retain-on-failure
         env: { STREAMLENS_PYTHON: "${{ github.workspace }}/.venv/bin/python" }
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: playwright, path: frontend/test-results }
 
   integrations:
@@ -115,11 +115,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { python-version: "3.12" }
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with: { name: dashboard, path: src/streamlens/server/static }
       - run: uv venv
       # Newest compatible versions, on purpose not the lock file.
@@ -137,16 +137,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { python-version: "3.12" }
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with: { name: dashboard, path: src/streamlens/server/static }
       - run: uv build
       - run: uvx twine check --strict dist/*
       - run: bash scripts/check_wheel.sh dist/*.whl
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: python-package, path: dist, if-no-files-found: error }
 
   extras:
@@ -158,9 +158,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { python-version: "3.12", enable-cache: false }
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with: { name: python-package, path: dist }
       - run: uv venv --python 3.12
       - run: uv pip install "$(ls dist/*.whl)[${{ matrix.extra }}]"
@@ -170,9 +170,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --group docs --extra ui
       - run: uv run --no-sync mkdocs build --strict
 
@@ -181,24 +181,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/download-artifact@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v8
         with: { name: dashboard, path: src/streamlens/server/static }
       - run: uv sync --locked --extra ui
       # Checks that the suite runs. Shared machines are too noisy for its numbers.
       - run: >
           uv run --no-sync python benchmarks/run.py --quick --output bench
           --only runtime,recording,ws,clients,slow_consumer
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: benchmark-smoke, path: bench }
 
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - run: docker build -t streamlens .
       - name: Start and wait for the health check
