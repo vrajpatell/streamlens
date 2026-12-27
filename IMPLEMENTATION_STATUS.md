@@ -1,0 +1,100 @@
+# Implementation status
+
+State on 27 December 2026, before the first release (`0.1.0a1`). Nothing is published.
+For the design see [docs/architecture.md](docs/architecture.md); for the reasons behind it see
+[docs/decisions.md](docs/decisions.md).
+
+## Phases
+
+| Phase | State | Where |
+|---|---|---|
+| 0 Foundation: names, API, protocol, tooling | done | `docs/decisions.md`, `pyproject.toml` |
+| 1 Engine and server | done | `runtime/`, `core/`, `server/` |
+| 2 Recording, replay, regression detection | done | `recording/`, `replay/` |
+| 3 Dashboard and TypeScript client | done | `frontend/`, `packages/typescript-client/` |
+| 4 Hugging Face, Gradio, FastRTC, Trackio, ONNX | done | `integrations/`, `tracking/` |
+| 5 Comparison, benchmarks, profiling | done | `evaluation/`, `profiling/`, `benchmarks/` |
+| 6 MCP server and plugins | done | `mcp/`, `plugins/`, `examples/plugins/` |
+| 7 Examples, documentation, CI | done; CI has not run yet | `examples/`, `docs/`, `.github/` |
+| 8 Engineering review | done | see below |
+
+## Checks on the final code
+
+| Check | Result |
+|---|---|
+| pytest, Python 3.12 / 3.11 | 398 / 398 passed |
+| pytest, Python 3.13 with Gradio 6 | 412 passed, 9 skipped because of missing packages |
+| Integration suites with Transformers, Hub, Datasets, ONNX, Trackio, Gradio 5, FastRTC | 49 passed |
+| Vitest: dashboard / client | 34 / 20 passed |
+| Playwright, Chromium, three viewports, light and dark | 50 passed |
+| Ruff, mypy strict, ESLint, Prettier, `tsc`, generated types | clean |
+| Documentation build, strict | clean |
+| Wheel in clean environments: core only and `[ui]` | works |
+| Docker image: build, health check, token, non-root user | works |
+| Workflow files | pass `actionlint`; **never executed** |
+
+Branch coverage: runtime 90.7%, recording 93.2%, replay 90.0%, server 85.3%, CLI 83.3%. The overall
+figure of 81% (lines and branches) counts `integrations/` as uncovered, because those tests run in
+separate environments.
+
+Checked by hand with real models from the Hub: MobileNetV2 on a photo, Whisper tiny on a speech
+recording, SmolLM2-135M on a question, and the code of the Hugging Face tutorial.
+
+## Not verified
+
+- macOS and Windows. The code avoids platform-specific calls, but only CI will tell.
+- Any GitHub Actions workflow, including release and documentation deployment.
+- GPUs. Device memory is reported when PyTorch provides it; no GPU was available.
+- Physical cameras and microphones. The browser tests use Chromium's simulated devices.
+- WebRTC across a real network, and TURN servers.
+- Firefox and Safari.
+- Ownership of the `@streamlens` scope on npm.
+
+## Defects found in the review
+
+Each has a regression test.
+
+- After a reconnect, a half-open old connection could take events meant for the new one.
+- A client that sent `stop` and vanished could leave its session and recording open forever.
+- Clients could loosen the `timeout`, `max_fps`, and `sample_every` set by the developer.
+- Uploads were written to disk before the size limit and read-only mode were checked.
+- CORS preflight requests failed when a token was set.
+- The API documentation page loaded scripts from a public server. It was removed; the schema is
+  still at `/api/openapi.json`.
+- `executor="process"`: a hung worker was not stopped, and one crash broke all later inputs.
+- A sink that failed to start left the recorder running.
+- An input that waited while the session closed could stay `pending` in the recording.
+- Several recordings that opened a brand-new store at the same moment sometimes failed with
+  "database is locked", reported as a corrupt store (about 4% of attempts in a stress test, none in
+  3,174 attempts after the fix).
+- Accuracy counted dropped frames, so a slower candidate looked less accurate.
+- Bundles exported during recording were imported as still recording.
+- Recent Transformers versions no longer reveal the loaded commit, so it was missing from
+  recordings. `load_pipeline` now resolves it first.
+- Audio files that end without a pause never got a final transcript.
+- The Gradio comparison offered streams that do not fit the chosen session.
+
+## Known limits
+
+- FastRTC 0.0.34 requires Gradio 5, so `[webrtc]` and `[all]` install Gradio 5. Use `[gradio]`
+  without them for Gradio 6.
+- A plain `transformers.pipeline` does not reveal its commit; use `load_pipeline`, or pass
+  `revision=`.
+- A Python thread cannot be stopped. After a timeout the function runs on until it checks
+  `ctx.cancelled`; use `executor="process"` for code that may hang.
+- Replay repeats inputs and configuration. It cannot remove nondeterminism in models or hardware.
+- Workflow actions are pinned to major versions, not to commit hashes.
+- MkDocs Material is supported until May 2027. Its successor is Zensical.
+- Benchmarks come from one shared 4-core virtual machine and mostly use models with random weights.
+
+## How to continue
+
+1. Push the branch and let CI run. Expect findings on Windows and macOS first.
+2. Work through [the release checklist](docs/community/release-checklist.md).
+3. Pick from [the roadmap](docs/community/roadmap.md) or the
+   [contributor tasks](docs/community/contributor-tasks.md).
+
+Set up a checkout as described in [CONTRIBUTING.md](CONTRIBUTING.md). To check the Hugging Face
+tutorial against the real Hub, run
+`STREAMLENS_TEST_HUB=1 pytest tests/integration/test_docs.py -k hugging` with the `huggingface`
+extra installed.

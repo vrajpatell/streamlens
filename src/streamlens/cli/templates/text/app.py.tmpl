@@ -1,0 +1,19 @@
+"""Streaming text generation. Replace the loop with your model's token stream."""
+
+import asyncio
+
+import streamlens as sl
+
+
+@sl.stream(input="text", output="text", backpressure="block")
+async def generate(prompt, ctx: sl.Context):
+    """Echo the prompt token by token."""
+    for token in prompt.split():
+        if ctx.cancelled:
+            return
+        await asyncio.sleep(0.02)
+        yield token + " "
+
+
+if __name__ == "__main__":
+    sl.launch()

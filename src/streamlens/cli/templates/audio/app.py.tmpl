@@ -1,0 +1,20 @@
+"""Microphone processing: a live level meter with pitch detection."""
+
+import streamlens as sl
+from streamlens.demo import measure_audio
+
+
+@sl.stream(input="microphone", output="json")
+def level_meter(chunk):
+    """Report loudness and dominant frequency."""
+    return measure_audio(chunk)
+
+
+@sl.stream(input="microphone", output="audio")
+def gain(chunk):
+    """Return the audio at half volume."""
+    return sl.AudioChunk(chunk.samples * 0.5, chunk.sample_rate)
+
+
+if __name__ == "__main__":
+    sl.launch()

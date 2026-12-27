@@ -1,0 +1,21 @@
+# Copy to streamlens.toml in your project. Every value below is the default.
+# Reference: docs/guides/configuration.md
+
+[runtime]
+queue_size = 8
+backpressure = "drop_oldest"   # drop_oldest, drop_newest, block
+concurrency = 1
+executor = "thread"            # thread, process, inline
+sample_every = 1
+# timeout = 2.0                # seconds per input; no limit by default
+# max_fps = 15.0
+
+[server]
+host = "127.0.0.1"
+port = 7860
+allow_public = false
+read_only = false
+max_sessions = 8
+allowed_origins = []           # e.g. ["https://app.example.com"]
+allowed_hosts = []             # e.g. ["lens.example.com"]
+# Set secrets with STREAMLENS_AUTH_TOKEN, not in a file you may commit.

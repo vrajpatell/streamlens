@@ -1,0 +1,14 @@
+**/generated/**
+**/dist/**
+src/streamlens/server/static/**
+docs/**
+site/**
+benchmarks/results/**
+*.md
+*.yml
+*.yaml
+.venv/**
+coverage/**
+test-results/**
+playwright-report/**
+examples/**/*.html

@@ -1,0 +1,28 @@
+"""Compare two model versions on identical inputs.
+
+    python app.py                                      # comparison report
+    streamlens benchmark app.py --stream baseline      # detailed profile
+"""
+
+import streamlens as sl
+from streamlens.demo import classify_shapes, classify_shapes_fixed, regression_scene
+
+
+@sl.stream(name="baseline", input="video", output="predictions")
+def baseline(frame):
+    return classify_shapes(frame)
+
+
+@sl.stream(name="candidate", input="video", output="predictions")
+def candidate(frame):
+    return classify_shapes_fixed(frame)
+
+
+if __name__ == "__main__":
+    report = sl.compare(
+        models={"baseline": baseline, "candidate": candidate},
+        dataset=regression_scene(),
+        trials=3,
+    )
+    report.show()
+    report.save("report.md")

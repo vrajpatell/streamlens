@@ -1,0 +1,25 @@
+"""Webcam image classification.
+
+Runs offline with a small shape classifier. To use a Hugging Face model instead, install
+``streamlens-ml[huggingface]`` and replace the body of ``classify`` as shown below.
+"""
+
+import streamlens as sl
+from streamlens.demo import classify_shapes
+
+
+@sl.stream(input="webcam", output="predictions")
+def classify(frame):
+    """Classify the brightest shape in view."""
+    return classify_shapes(frame)
+
+
+# from streamlens.integrations.transformers import load_pipeline
+#
+# sl.stream(
+#     load_pipeline("image-classification", "google/mobilenet_v2_1.0_224"),
+#     name="mobilenet", input="webcam", output="predictions",
+# )
+
+if __name__ == "__main__":
+    sl.launch()

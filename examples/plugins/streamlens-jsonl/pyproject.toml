@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "streamlens-jsonl"
+version = "0.1.0"
+description = "JSON Lines metrics tracker for StreamLens"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = ["streamlens-ml>=0.1.0a1"]
+
+[project.entry-points."streamlens.plugins"]
+jsonl = "streamlens_jsonl:plugin"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/streamlens_jsonl"]

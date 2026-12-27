@@ -1,0 +1,95 @@
+site_name: StreamLens
+site_description: Build, observe, record, replay, and benchmark real-time machine learning applications.
+repo_url: https://github.com/vrajpatell/streamlens
+edit_uri: edit/main/docs/
+strict: true
+
+theme:
+  name: material
+  font: false
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue grey
+      accent: amber
+      toggle: { icon: material/weather-night, name: Dark theme }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue grey
+      accent: amber
+      toggle: { icon: material/weather-sunny, name: Light theme }
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - content.action.edit
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+hooks: [scripts/docs_hooks.py]
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            show_root_heading: true
+            show_source: false
+            heading_level: 3
+            members_order: source
+            filters: ["!^_"]
+            separate_signature: true
+            show_signature_annotations: true
+
+validation:
+  links: { anchors: warn, unrecognized_links: warn }
+
+nav:
+  - Home: index.md
+  - Get started:
+      - getting-started/install.md
+      - getting-started/quickstart.md
+  - Tutorials:
+      - tutorials/regression-detective.md
+      - tutorials/hugging-face.md
+      - tutorials/gradio-and-webrtc.md
+      - tutorials/typescript-client.md
+      - tutorials/agents.md
+  - Guides:
+      - guides/streams.md
+      - guides/recording.md
+      - guides/replay.md
+      - guides/benchmarking.md
+      - guides/dashboard.md
+      - guides/tracking.md
+      - guides/plugins.md
+      - guides/configuration.md
+      - guides/deployment.md
+      - troubleshooting.md
+      - faq.md
+  - Reference:
+      - reference/api.md
+      - reference/cli.md
+      - reference/protocol.md
+      - performance.md
+      - migration.md
+  - Project:
+      - architecture.md
+      - decisions.md
+      - community/roadmap.md
+      - community/contributor-tasks.md
+      - community/maintainers.md
+      - community/release-checklist.md

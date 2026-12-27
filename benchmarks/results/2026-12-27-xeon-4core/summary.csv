@@ -1,0 +1,24 @@
+case,variant,samples,p50,p95,p99,min,max,std
+runtime,no-op: direct call,5,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000
+runtime,"no-op: session, inline",5,0.0399,0.0403,0.0404,0.0392,0.0404,0.0004
+runtime,"no-op: session, thread",5,0.1776,0.1879,0.1890,0.1663,0.1892,0.0086
+runtime,shape classifier: direct call,5,7.2735,8.4362,8.6323,6.8551,8.6813,0.6661
+runtime,"shape classifier: session, inline",5,7.0028,9.1501,9.5055,6.9064,9.5944,1.0321
+runtime,"shape classifier: session, thread",5,7.4189,7.4693,7.4756,7.3138,7.4771,0.0612
+recording,not recorded,5,7.4309,7.6440,7.6728,7.1057,7.6800,0.1875
+recording,results only,5,8.4506,8.7825,8.8448,7.6817,8.8604,0.4138
+recording,results and raw frames,5,12.3160,12.8738,12.8971,11.1277,12.9030,0.6386
+ws,small JSON: bare WebSocket echo,2500,0.1614,0.3094,0.4309,0.1159,1.2558,0.0745
+ws,small JSON: StreamLens echo,2500,0.4831,0.7075,0.9525,0.3236,3.3095,0.1516
+ws,640x480 JPEG: bare WebSocket echo,2500,0.1516,0.3003,0.4830,0.1069,2.2020,0.1014
+ws,"640x480 JPEG: StreamLens, decoded and classified",2500,9.3507,11.6905,13.6212,8.4599,18.1127,1.0582
+clients,1 client,1000,9.7328,11.1895,13.4247,9.0075,15.6470,0.7824
+clients,4 clients,4000,14.7394,22.3089,25.9167,8.7649,34.4817,3.6512
+clients,16 clients,16000,59.3846,85.5317,96.6387,9.2372,120.7381,14.6764
+slow_consumer,server memory growth (MiB),145,20.3828,21.3273,21.3538,14.3789,21.3555,0.8926
+transport,FastRTC,600,7.4686,9.5526,10.9690,6.4111,15.5804,0.9255
+transport,"WebSocket, JPEG",600,3.7072,4.2937,5.0539,3.0986,10.3532,0.4603
+inference,"PyTorch, float32",200,16.8977,26.7252,27.0978,15.7608,28.4658,3.6697
+inference,"ONNX Runtime, float32",200,14.1352,21.3503,25.9907,13.2326,26.1434,2.6113
+inference,"ONNX Runtime, int8 weights",200,10.0823,14.4899,15.6841,9.2151,18.6870,1.8397
+soak,server resident memory (MiB),240,82.2188,82.7305,82.7344,74.2734,82.7344,0.6633

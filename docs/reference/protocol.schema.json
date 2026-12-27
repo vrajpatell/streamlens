@@ -1,0 +1,1585 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StreamLens protocol 1.0",
+  "client_messages": {
+    "$defs": {
+      "ControlMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "control",
+            "title": "Type",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "pause",
+              "resume",
+              "cancel"
+            ],
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "action"
+        ],
+        "title": "ControlMessage",
+        "type": "object"
+      },
+      "InputMessage": {
+        "additionalProperties": false,
+        "description": "One input. Media travels in the binary body; text and JSON travel in ``data``.",
+        "properties": {
+          "type": {
+            "const": "input",
+            "title": "Type",
+            "type": "string"
+          },
+          "seq": {
+            "maximum": 9007199254740992,
+            "minimum": 0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "client_ts": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Client Ts"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Media Type"
+          },
+          "data": {
+            "default": null,
+            "title": "Data"
+          },
+          "sample_rate": {
+            "anyOf": [
+              {
+                "maximum": 768000,
+                "minimum": 1000,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sample Rate"
+          },
+          "channels": {
+            "default": 1,
+            "maximum": 32,
+            "minimum": 1,
+            "title": "Channels",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type",
+          "seq"
+        ],
+        "title": "InputMessage",
+        "type": "object"
+      },
+      "PingMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "ping",
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "client_ts": {
+            "title": "Client Ts",
+            "type": "number"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "client_ts"
+        ],
+        "title": "PingMessage",
+        "type": "object"
+      },
+      "RecordSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "consent": {
+            "default": false,
+            "title": "Consent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "RecordSpec",
+        "type": "object"
+      },
+      "ResumeMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "resume",
+            "title": "Type",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "session_id": {
+            "maxLength": 100,
+            "title": "Session Id",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 200,
+            "title": "Token",
+            "type": "string"
+          },
+          "last_event_id": {
+            "default": -1,
+            "title": "Last Event Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type",
+          "session_id",
+          "token"
+        ],
+        "title": "ResumeMessage",
+        "type": "object"
+      },
+      "SourceSpec": {
+        "additionalProperties": false,
+        "description": "Where inputs come from: the connected client, or a source running on the server.",
+        "properties": {
+          "type": {
+            "default": "client",
+            "enum": [
+              "client",
+              "synthetic",
+              "session",
+              "plugin"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "options": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "Options",
+            "type": "object"
+          },
+          "realtime": {
+            "default": true,
+            "title": "Realtime",
+            "type": "boolean"
+          }
+        },
+        "title": "SourceSpec",
+        "type": "object"
+      },
+      "StartMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "start",
+            "title": "Type",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "stream": {
+            "maxLength": 100,
+            "title": "Stream",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/$defs/SourceSpec"
+          },
+          "options": {
+            "additionalProperties": true,
+            "title": "Options",
+            "type": "object"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RecordSpec"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "type",
+          "stream"
+        ],
+        "title": "StartMessage",
+        "type": "object"
+      },
+      "StopMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "stop",
+            "title": "Type",
+            "type": "string"
+          },
+          "drain": {
+            "default": true,
+            "title": "Drain",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "StopMessage",
+        "type": "object"
+      }
+    },
+    "discriminator": {
+      "mapping": {
+        "control": "#/$defs/ControlMessage",
+        "input": "#/$defs/InputMessage",
+        "ping": "#/$defs/PingMessage",
+        "resume": "#/$defs/ResumeMessage",
+        "start": "#/$defs/StartMessage",
+        "stop": "#/$defs/StopMessage"
+      },
+      "propertyName": "type"
+    },
+    "oneOf": [
+      {
+        "$ref": "#/$defs/StartMessage"
+      },
+      {
+        "$ref": "#/$defs/ResumeMessage"
+      },
+      {
+        "$ref": "#/$defs/InputMessage"
+      },
+      {
+        "$ref": "#/$defs/ControlMessage"
+      },
+      {
+        "$ref": "#/$defs/StopMessage"
+      },
+      {
+        "$ref": "#/$defs/PingMessage"
+      }
+    ]
+  },
+  "server_events": {
+    "$defs": {
+      "ChunkEvent": {
+        "description": "A partial result of a streaming processor.",
+        "properties": {
+          "schema_version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "event_id": {
+            "default": -1,
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "server_ms": {
+            "default": 0.0,
+            "title": "Server Ms",
+            "type": "number"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          },
+          "client_ts": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Client Ts"
+          },
+          "type": {
+            "const": "chunk",
+            "default": "chunk",
+            "title": "Type",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "number"
+          },
+          "payload_type": {
+            "title": "Payload Type",
+            "type": "string"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Media Type"
+          },
+          "payload": {
+            "default": null,
+            "title": "Payload"
+          }
+        },
+        "required": [
+          "schema_version",
+          "session_id",
+          "stream_id",
+          "event_id",
+          "server_ms",
+          "seq",
+          "trace_id",
+          "client_ts",
+          "type",
+          "index",
+          "elapsed_ms",
+          "payload_type",
+          "media_type",
+          "payload"
+        ],
+        "title": "ChunkEvent",
+        "type": "object"
+      },
+      "Counters": {
+        "properties": {
+          "received": {
+            "default": 0,
+            "title": "Received",
+            "type": "integer"
+          },
+          "accepted": {
+            "default": 0,
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "completed": {
+            "default": 0,
+            "title": "Completed",
+            "type": "integer"
+          },
+          "errors": {
+            "default": 0,
+            "title": "Errors",
+            "type": "integer"
+          },
+          "timeouts": {
+            "default": 0,
+            "title": "Timeouts",
+            "type": "integer"
+          },
+          "dropped": {
+            "default": 0,
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "cancelled": {
+            "default": 0,
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "sampled_out": {
+            "default": 0,
+            "title": "Sampled Out",
+            "type": "integer"
+          },
+          "duplicates": {
+            "default": 0,
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "out_of_order": {
+            "default": 0,
+            "title": "Out Of Order",
+            "type": "integer"
+          },
+          "gaps": {
+            "default": 0,
+            "title": "Gaps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "received",
+          "accepted",
+          "completed",
+          "errors",
+          "timeouts",
+          "dropped",
+          "cancelled",
+          "sampled_out",
+          "duplicates",
+          "out_of_order",
+          "gaps"
+        ],
+        "title": "Counters",
+        "type": "object"
+      },
+      "DroppedEvent": {
+        "properties": {
+          "schema_version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "event_id": {
+            "default": -1,
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "server_ms": {
+            "default": 0.0,
+            "title": "Server Ms",
+            "type": "number"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          },
+          "client_ts": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Client Ts"
+          },
+          "type": {
+            "const": "dropped",
+            "default": "dropped",
+            "title": "Type",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "session_id",
+          "stream_id",
+          "event_id",
+          "server_ms",
+          "seq",
+          "trace_id",
+          "client_ts",
+          "type",
+          "reason"
+        ],
+        "title": "DroppedEvent",
+        "type": "object"
+      },
+      "EndedEvent": {
+        "properties": {
+          "schema_version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "event_id": {
+            "default": -1,
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "server_ms": {
+            "default": 0.0,
+            "title": "Server Ms",
+            "type": "number"
+          },
+          "type": {
+            "const": "ended",
+            "default": "ended",
+            "title": "Type",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "counters": {
+            "$ref": "#/$defs/Counters"
+          },
+          "recorded_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Recorded Session Id"
+          }
+        },
+        "required": [
+          "schema_version",
+          "session_id",
+          "stream_id",
+          "event_id",
+          "server_ms",
+          "type",
+          "reason",
+          "counters",
+          "recorded_session_id"
+        ],
+        "title": "EndedEvent",
+        "type": "object"
+      },
+      "ErrorEvent": {
+        "properties": {
+          "schema_version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "event_id": {
+            "default": -1,
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "server_ms": {
+            "default": 0.0,
+            "title": "Server Ms",
+            "type": "number"
+          },
+          "type": {
+            "const": "error",
+            "default": "error",
+            "title": "Type",
+            "type": "string"
+          },
+          "error": {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          "fatal": {
+            "default": false,
+            "title": "Fatal",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "schema_version",
+          "session_id",
+          "stream_id",
+          "event_id",
+          "server_ms",
+          "type",
+          "error",
+          "fatal"
+        ],
+        "title": "ErrorEvent",
+        "type": "object"
+      },
+      "ErrorInfo": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "exception": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Exception"
+          },
+          "traceback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Traceback"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "exception",
+          "traceback"
+        ],
+        "title": "ErrorInfo",
+        "type": "object"
+      },
+      "HeartbeatEvent": {
+        "properties": {
+          "schema_version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "event_id": {
+            "default": -1,
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "server_ms": {
+            "default": 0.0,
+            "title": "Server Ms",
+            "type": "number"
+          },
+          "type": {
+            "const": "heartbeat",
+            "default": "heartbeat",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "session_id",
+          "stream_id",
+          "event_id",
+          "server_ms",
+          "type"
+        ],
+        "title": "HeartbeatEvent",
+        "type": "object"
+      },
+      "InputEvent": {
+        "description": "Preview of an input produced on the server. The binary body holds the media.",
+        "properties": {
+          "schema_version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "event_id": {
+            "default": -1,
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "server_ms": {
+            "default": 0.0,
+            "title": "Server Ms",
+            "type": "number"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          },
+          "client_ts": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Client Ts"
+          },
+          "type": {
+            "const": "input",
+            "default": "input",
+            "title": "Type",
+            "type": "string"
+          },
+          "payload_type": {
+            "title": "Payload Type",
+            "type": "string"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Media Type"
+          },
+          "payload": {
+            "default": null,
+            "title": "Payload"
+          }
+        },
+        "required": [
+          "schema_version",
+          "session_id",
+          "stream_id",
+          "event_id",
+          "server_ms",
+          "seq",
+          "trace_id",
+          "client_ts",
+          "type",
+          "payload_type",
+          "media_type",
+          "payload"
+        ],
+        "title": "InputEvent",
+        "type": "object"
+      },
+      "MetricsEvent": {
+        "properties": {
+          "schema_version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "event_id": {
+            "default": -1,
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "server_ms": {
+            "default": 0.0,
+            "title": "Server Ms",
+            "type": "number"
+          },
+          "type": {
+            "const": "metrics",
+            "default": "metrics",
+            "title": "Type",
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/$defs/MetricsSnapshot"
+          },
+          "undelivered": {
+            "default": 0,
+            "title": "Undelivered",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "session_id",
+          "stream_id",
+          "event_id",
+          "server_ms",
+          "type",
+          "metrics",
+          "undelivered"
+        ],
+        "title": "MetricsEvent",
+        "type": "object"
+      },
+      "MetricsSnapshot": {
+        "description": "Aggregated measurements for one session over the recent window.",
+        "properties": {
+          "elapsed_s": {
+            "title": "Elapsed S",
+            "type": "number"
+          },
+          "counters": {
+            "$ref": "#/$defs/Counters"
+          },
+          "queue_depth": {
+            "title": "Queue Depth",
+            "type": "integer"
+          },
+          "queue_capacity": {
+            "title": "Queue Capacity",
+            "type": "integer"
+          },
+          "queue_high_watermark": {
+            "title": "Queue High Watermark",
+            "type": "integer"
+          },
+          "fps": {
+            "title": "Fps",
+            "type": "number"
+          },
+          "throughput": {
+            "title": "Throughput",
+            "type": "number"
+          },
+          "dropped_ratio": {
+            "title": "Dropped Ratio",
+            "type": "number"
+          },
+          "error_rate": {
+            "title": "Error Rate",
+            "type": "number"
+          },
+          "tokens_per_second": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tokens Per Second"
+          },
+          "latency": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Summary"
+            },
+            "title": "Latency",
+            "type": "object"
+          },
+          "resources": {
+            "$ref": "#/$defs/ResourceUsage"
+          },
+          "custom": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Custom",
+            "type": "object"
+          }
+        },
+        "required": [
+          "elapsed_s",
+          "counters",
+          "queue_depth",
+          "queue_capacity",
+          "queue_high_watermark",
+          "fps",
+          "throughput",
+          "dropped_ratio",
+          "error_rate",
+          "tokens_per_second",
+          "latency",
+          "resources",
+          "custom"
+        ],
+        "title": "MetricsSnapshot",
+        "type": "object"
+      },
+      "OutputEvent": {
+        "description": "The final result of one input, successful or not.",
+        "properties": {
+          "schema_version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "event_id": {
+            "default": -1,
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "server_ms": {
+            "default": 0.0,
+            "title": "Server Ms",
+            "type": "number"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          },
+          "client_ts": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Client Ts"
+          },
+          "type": {
+            "const": "output",
+            "default": "output",
+            "title": "Type",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "error",
+              "timeout",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "payload_type": {
+            "title": "Payload Type",
+            "type": "string"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Media Type"
+          },
+          "payload": {
+            "default": null,
+            "title": "Payload"
+          },
+          "chunks": {
+            "default": 0,
+            "title": "Chunks",
+            "type": "integer"
+          },
+          "timing": {
+            "$ref": "#/$defs/Timing"
+          },
+          "started_ms": {
+            "title": "Started Ms",
+            "type": "number"
+          },
+          "finished_ms": {
+            "title": "Finished Ms",
+            "type": "number"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "schema_version",
+          "session_id",
+          "stream_id",
+          "event_id",
+          "server_ms",
+          "seq",
+          "trace_id",
+          "client_ts",
+          "type",
+          "status",
+          "payload_type",
+          "media_type",
+          "payload",
+          "chunks",
+          "timing",
+          "started_ms",
+          "finished_ms",
+          "error"
+        ],
+        "title": "OutputEvent",
+        "type": "object"
+      },
+      "PongEvent": {
+        "properties": {
+          "schema_version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "event_id": {
+            "default": -1,
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "server_ms": {
+            "default": 0.0,
+            "title": "Server Ms",
+            "type": "number"
+          },
+          "type": {
+            "const": "pong",
+            "default": "pong",
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "client_ts": {
+            "title": "Client Ts",
+            "type": "number"
+          }
+        },
+        "required": [
+          "schema_version",
+          "session_id",
+          "stream_id",
+          "event_id",
+          "server_ms",
+          "type",
+          "id",
+          "client_ts"
+        ],
+        "title": "PongEvent",
+        "type": "object"
+      },
+      "ReadyEvent": {
+        "properties": {
+          "schema_version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "event_id": {
+            "default": -1,
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "server_ms": {
+            "default": 0.0,
+            "title": "Server Ms",
+            "type": "number"
+          },
+          "type": {
+            "const": "ready",
+            "default": "ready",
+            "title": "Type",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "resumed": {
+            "default": false,
+            "title": "Resumed",
+            "type": "boolean"
+          },
+          "stream": {
+            "$ref": "#/$defs/StreamInfo"
+          },
+          "config": {
+            "additionalProperties": true,
+            "title": "Config",
+            "type": "object"
+          },
+          "recording": {
+            "default": false,
+            "title": "Recording",
+            "type": "boolean"
+          },
+          "recording_inputs": {
+            "default": false,
+            "title": "Recording Inputs",
+            "type": "boolean"
+          },
+          "heartbeat_interval": {
+            "title": "Heartbeat Interval",
+            "type": "number"
+          },
+          "next_seq": {
+            "default": 0,
+            "title": "Next Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "session_id",
+          "stream_id",
+          "event_id",
+          "server_ms",
+          "type",
+          "token",
+          "resumed",
+          "stream",
+          "config",
+          "recording",
+          "recording_inputs",
+          "heartbeat_interval",
+          "next_seq"
+        ],
+        "title": "ReadyEvent",
+        "type": "object"
+      },
+      "ResourceUsage": {
+        "description": "Process-level usage. ``None`` means the platform cannot report the value.",
+        "properties": {
+          "cpu_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cpu Percent"
+          },
+          "memory_mb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Memory Mb"
+          },
+          "peak_memory_mb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Peak Memory Mb"
+          },
+          "gpu_memory_mb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Gpu Memory Mb"
+          }
+        },
+        "required": [
+          "cpu_percent",
+          "memory_mb",
+          "peak_memory_mb",
+          "gpu_memory_mb"
+        ],
+        "title": "ResourceUsage",
+        "type": "object"
+      },
+      "StreamInfo": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "input": {
+            "title": "Input",
+            "type": "string"
+          },
+          "output": {
+            "title": "Output",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "rendered": {
+            "default": false,
+            "title": "Rendered",
+            "type": "boolean"
+          },
+          "model": {
+            "additionalProperties": true,
+            "title": "Model",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "input",
+          "output",
+          "description",
+          "rendered",
+          "model"
+        ],
+        "title": "StreamInfo",
+        "type": "object"
+      },
+      "Summary": {
+        "description": "Descriptive statistics. Percentiles use linear interpolation.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "mean": {
+            "title": "Mean",
+            "type": "number"
+          },
+          "median": {
+            "title": "Median",
+            "type": "number"
+          },
+          "std": {
+            "title": "Std",
+            "type": "number"
+          },
+          "min": {
+            "title": "Min",
+            "type": "number"
+          },
+          "max": {
+            "title": "Max",
+            "type": "number"
+          },
+          "p50": {
+            "title": "P50",
+            "type": "number"
+          },
+          "p90": {
+            "title": "P90",
+            "type": "number"
+          },
+          "p95": {
+            "title": "P95",
+            "type": "number"
+          },
+          "p99": {
+            "title": "P99",
+            "type": "number"
+          }
+        },
+        "required": [
+          "count",
+          "mean",
+          "median",
+          "std",
+          "min",
+          "max",
+          "p50",
+          "p90",
+          "p95",
+          "p99"
+        ],
+        "title": "Summary",
+        "type": "object"
+      },
+      "Timing": {
+        "description": "Durations in milliseconds, measured on the server with a monotonic clock.",
+        "properties": {
+          "queue_ms": {
+            "default": 0.0,
+            "title": "Queue Ms",
+            "type": "number"
+          },
+          "preprocess_ms": {
+            "default": 0.0,
+            "title": "Preprocess Ms",
+            "type": "number"
+          },
+          "inference_ms": {
+            "default": 0.0,
+            "title": "Inference Ms",
+            "type": "number"
+          },
+          "postprocess_ms": {
+            "default": 0.0,
+            "title": "Postprocess Ms",
+            "type": "number"
+          },
+          "total_ms": {
+            "default": 0.0,
+            "title": "Total Ms",
+            "type": "number"
+          },
+          "first_output_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "First Output Ms"
+          },
+          "stages": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Stages",
+            "type": "object"
+          }
+        },
+        "required": [
+          "queue_ms",
+          "preprocess_ms",
+          "inference_ms",
+          "postprocess_ms",
+          "total_ms",
+          "first_output_ms",
+          "stages"
+        ],
+        "title": "Timing",
+        "type": "object"
+      }
+    },
+    "discriminator": {
+      "mapping": {
+        "chunk": "#/$defs/ChunkEvent",
+        "dropped": "#/$defs/DroppedEvent",
+        "ended": "#/$defs/EndedEvent",
+        "error": "#/$defs/ErrorEvent",
+        "heartbeat": "#/$defs/HeartbeatEvent",
+        "input": "#/$defs/InputEvent",
+        "metrics": "#/$defs/MetricsEvent",
+        "output": "#/$defs/OutputEvent",
+        "pong": "#/$defs/PongEvent",
+        "ready": "#/$defs/ReadyEvent"
+      },
+      "propertyName": "type"
+    },
+    "oneOf": [
+      {
+        "$ref": "#/$defs/ReadyEvent"
+      },
+      {
+        "$ref": "#/$defs/InputEvent"
+      },
+      {
+        "$ref": "#/$defs/ChunkEvent"
+      },
+      {
+        "$ref": "#/$defs/OutputEvent"
+      },
+      {
+        "$ref": "#/$defs/DroppedEvent"
+      },
+      {
+        "$ref": "#/$defs/MetricsEvent"
+      },
+      {
+        "$ref": "#/$defs/ErrorEvent"
+      },
+      {
+        "$ref": "#/$defs/PongEvent"
+      },
+      {
+        "$ref": "#/$defs/HeartbeatEvent"
+      },
+      {
+        "$ref": "#/$defs/EndedEvent"
+      }
+    ]
+  }
+}

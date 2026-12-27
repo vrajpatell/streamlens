@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-on-accent: var(--on-accent);
+  --color-baseline: var(--baseline);
+  --color-candidate: var(--candidate);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono:
+    ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* Graphite with one amber accent. Text tokens reach 4.5:1 on every surface they are used on. */
+:root {
+  color-scheme: light;
+  --canvas: #f3f4f5;
+  --panel: #ffffff;
+  --raised: #eceef0;
+  --line: #dfe2e5;
+  --line-strong: #c3c8cd;
+  --ink: #191b1e;
+  --soft: #4b5158;
+  --faint: #636a72;
+  --accent: #f0a52b;
+  --accent-ink: #8a5200;
+  --on-accent: #1d1403;
+  --baseline: #2f6fd0;
+  --candidate: #c2690a;
+  --good: #16794a;
+  --warn: #8a5200;
+  --bad: #b3261e;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #121315;
+  --panel: #1a1c1f;
+  --raised: #25282c;
+  --line: #2b2e33;
+  --line-strong: #43484f;
+  --ink: #e9ebed;
+  --soft: #b4bac1;
+  --faint: #929aa2;
+  --accent: #f0a52b;
+  --accent-ink: #f3b551;
+  --baseline: #4f8fe0;
+  --candidate: #d98a1f;
+  --good: #4fc587;
+  --warn: #f3b551;
+  --bad: #ff8a80;
+}
+
+@layer base {
+  html {
+    font-size: 14px;
+  }
+  body {
+    @apply bg-canvas font-sans text-ink antialiased;
+  }
+  button,
+  select,
+  summary {
+    cursor: pointer;
+  }
+  button:disabled,
+  select:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+@layer components {
+  .field {
+    @apply h-8 w-full min-w-0 rounded border border-line-strong bg-panel px-2 text-ink disabled:opacity-60;
+  }
+  .num {
+    @apply font-mono tabular-nums;
+  }
+  .grid-table {
+    @apply w-full border-collapse text-left;
+  }
+  .grid-table th {
+    @apply border-b border-line-strong px-3 py-1.5 font-medium whitespace-nowrap text-faint;
+  }
+  .grid-table td {
+    @apply border-b border-line px-3 py-1.5 align-middle;
+  }
+  .grid-table tr:last-child td {
+    @apply border-b-0;
+  }
+  .grid-table .right {
+    @apply text-right whitespace-nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

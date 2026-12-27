@@ -1,0 +1,225 @@
+name: CI
+
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions: { contents: read }
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GRADIO_ANALYTICS_ENABLED: "False"
+  HF_HUB_DISABLE_TELEMETRY: "1"
+
+jobs:
+  python-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --extra ui --extra video --extra mcp
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync mypy
+      - run: uv run --no-sync python scripts/generate_types.py --check
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --extra ui
+      - run: npm ci
+      - run: npm run build
+      - run: npm run lint
+      - run: npm run typecheck
+      # The client tests talk to a real Python server.
+      - run: npm test
+        env: { STREAMLENS_PYTHON: "${{ github.workspace }}/.venv/bin/python" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard
+          path: src/streamlens/server/static
+          if-no-files-found: error
+
+  tests:
+    needs: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.13"]
+        include:
+          - { os: ubuntu-latest, python: "3.12", coverage: true }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@v6
+        with: { python-version: "${{ matrix.python }}" }
+      - uses: actions/download-artifact@v5
+        with: { name: dashboard, path: src/streamlens/server/static }
+      - run: uv sync --locked --extra ui --extra video --extra mcp
+      - if: ${{ !matrix.coverage }}
+        run: uv run --no-sync pytest -n auto --ignore tests/compatibility
+      - if: ${{ matrix.coverage }}
+        run: |
+          uv run --no-sync pytest -n auto --ignore tests/compatibility --cov --cov-report=term
+          uv run --no-sync coverage report --fail-under=90 \
+            --include 'src/streamlens/runtime/*,src/streamlens/recording/*,src/streamlens/replay/*'
+
+  e2e:
+    needs: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v5
+        with: { name: dashboard, path: src/streamlens/server/static }
+      - run: uv sync --locked --extra ui
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build -w @streamlens/client
+      - run: npm run e2e -- --trace retain-on-failure
+        env: { STREAMLENS_PYTHON: "${{ github.workspace }}/.venv/bin/python" }
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: playwright, path: frontend/test-results }
+
+  integrations:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # FastRTC needs Gradio 5.
+          - { name: all, extras: all, extra-packages: "onnx" }
+          - { name: gradio-6, extras: "gradio,mcp", extra-packages: "gradio>=6" }
+    name: integrations (${{ matrix.name }})
+    needs: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@v6
+        with: { python-version: "3.12" }
+      - uses: actions/download-artifact@v5
+        with: { name: dashboard, path: src/streamlens/server/static }
+      - run: uv venv
+      # Newest compatible versions, on purpose not the lock file.
+      - run: >
+          uv pip install -e ".[${{ matrix.extras }}]" ${{ matrix.extra-packages }}
+          pytest pytest-xdist hypothesis httpx --torch-backend cpu
+      - if: matrix.name == 'all'
+        run: .venv/bin/python -m pytest tests/compatibility -n 2
+        env: { STREAMLENS_REQUIRE_INTEGRATIONS: "1" }
+      - if: matrix.name == 'gradio-6'
+        run: .venv/bin/python -m pytest tests -n auto
+
+  package:
+    needs: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@v6
+        with: { python-version: "3.12" }
+      - uses: actions/download-artifact@v5
+        with: { name: dashboard, path: src/streamlens/server/static }
+      - run: uv build
+      - run: uvx twine check --strict dist/*
+      - run: bash scripts/check_wheel.sh dist/*.whl
+      - uses: actions/upload-artifact@v4
+        with: { name: python-package, path: dist, if-no-files-found: error }
+
+  extras:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        extra: [ui, video, audio, gradio, webrtc, tracking, onnx, mcp]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: astral-sh/setup-uv@v6
+        with: { python-version: "3.12", enable-cache: false }
+      - uses: actions/download-artifact@v5
+        with: { name: python-package, path: dist }
+      - run: uv venv --python 3.12
+      - run: uv pip install "$(ls dist/*.whl)[${{ matrix.extra }}]"
+      - run: .venv/bin/streamlens doctor
+
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --group docs --extra ui
+      - run: uv run --no-sync mkdocs build --strict
+
+  benchmark-smoke:
+    needs: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v5
+        with: { name: dashboard, path: src/streamlens/server/static }
+      - run: uv sync --locked --extra ui
+      # Checks that the suite runs. Shared machines are too noisy for its numbers.
+      - run: >
+          uv run --no-sync python benchmarks/run.py --quick --output bench
+          --only runtime,recording,ws,clients,slow_consumer
+      - uses: actions/upload-artifact@v4
+        with: { name: benchmark-smoke, path: bench }
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - run: docker build -t streamlens .
+      - name: Start and wait for the health check
+        run: |
+          docker run -d --name lens -p 7860:7860 -e STREAMLENS_AUTH_TOKEN=ci-token streamlens
+          for _ in $(seq 60); do
+            state=$(docker inspect -f '{{.State.Health.Status}}' lens)
+            [ "$state" = healthy ] && break
+            sleep 1
+          done
+          docker logs lens
+          [ "$state" = healthy ]
+          [ "$(docker exec lens id -u)" != 0 ]
+          curl -fsS -H 'Authorization: Bearer ci-token' localhost:7860/api/info
+          [ "$(curl -s -o /dev/null -w '%{http_code}' localhost:7860/api/info)" = 401 ]
+
+  ci-passed:
+    if: always()
+    needs: [python-quality, frontend, tests, e2e, integrations, package, extras, docs, benchmark-smoke, docker]
+    runs-on: ubuntu-latest
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
+      - run: echo "All jobs passed"
