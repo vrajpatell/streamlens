@@ -22,10 +22,10 @@ For the design see [docs/architecture.md](docs/architecture.md); for the reasons
 
 | Check | Result |
 |---|---|
-| pytest, Python 3.12 / 3.11 | 403 / 403 passed |
-| pytest, Python 3.13 with Gradio 6 | 417 passed, 9 skipped because of missing packages |
+| pytest, Python 3.12 / 3.11 | 423 / 423 passed |
+| pytest, Python 3.13 with Gradio 6 | 437 passed, 9 skipped because of missing packages |
 | Integration suites with Transformers, Hub, Datasets, ONNX, Trackio, Gradio 5, FastRTC | 49 passed |
-| Vitest: dashboard / client | 34 / 20 passed |
+| Vitest: dashboard / client | 20 / 35 passed |
 | Playwright, Chromium, three viewports, light and dark | 50 passed |
 | Ruff, mypy strict, ESLint, Prettier, `tsc`, generated types | clean |
 | Documentation build, strict | clean |
@@ -78,6 +78,24 @@ Each has a regression test.
   Windows.
 - The Gradio comparison offered streams that do not fit the chosen session.
 
+### Found by the audit of 27 December 2026
+
+- A processor that changed a JSON input in place also changed the recorded input, and the inputs of
+  the other models in `compare` and of later trials in `benchmark`.
+- Comparing runs without a common frame gave the verdict `match`. It is now `inconclusive`, and the
+  command line exits with code 3.
+- A detection that lost or gained its box counted as unchanged.
+- The largest numeric or confidence change ignored everything after the first difference.
+- Ranges of divergent frames included dropped and failed frames between them.
+- `predict()` in the TypeScript client waited forever for inputs that the server sampled out,
+  received too late, could not read, or whose result it discarded for a slow connection. The server
+  now reports the first three.
+- A dashboard job cancelled before it started occupied its slot forever, and one long job stopped the
+  removal of old ones.
+- `compare(limit=n)` read one example more than `n`.
+- The `ci-passed` check succeeded although matrix jobs had failed, whenever another job of the matrix
+  never got a machine. It now checks every job of the run.
+
 ## Known limits
 
 - FastRTC 0.0.34 requires Gradio 5, so `[webrtc]` and `[all]` install Gradio 5. Use `[gradio]`
@@ -89,11 +107,12 @@ Each has a regression test.
 - Replay repeats inputs and configuration. It cannot remove nondeterminism in models or hardware.
 - Workflow actions are pinned to major versions, not to commit hashes.
 - MkDocs Material is supported until May 2027. Its successor is Zensical.
+- Objects that Python cannot copy, such as open files, are shared between the models of a comparison.
 - Benchmarks come from one shared 4-core virtual machine and mostly use models with random weights.
 
 ## How to continue
 
-1. Merge the first pull request once CI is green.
+1. Merge the audit fixes, then protect `main` and require the check `ci-passed`.
 2. Work through [the release checklist](docs/community/release-checklist.md).
 3. Pick from [the roadmap](docs/community/roadmap.md) or the
    [contributor tasks](docs/community/contributor-tasks.md).

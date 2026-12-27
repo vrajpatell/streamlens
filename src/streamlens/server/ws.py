@@ -28,6 +28,7 @@ from streamlens.schemas.protocol import (
     StopMessage,
     decode_client,
     encode_frame,
+    input_seq,
 )
 from streamlens.server.live import LiveSession, SessionHub, error_info
 
@@ -151,15 +152,15 @@ async def _converse(
             except TimeoutError:
                 await socket.close(CLOSE_IDLE, "client was silent for too long")
                 return
+            message = None
             try:
                 message, body = decode_client(data, max_bytes=limit)
                 await _dispatch(session, hub, message, body, send)
-            except PayloadTooLargeError as exc:
-                await send(session.event(ErrorEvent, error=error_info(exc)))
-            except (PayloadError, SessionClosedError) as exc:
-                if session._ended:
+            except (PayloadTooLargeError, PayloadError, SessionClosedError) as exc:
+                if session._ended and not isinstance(exc, PayloadTooLargeError):
                     continue  # inputs already in flight when the session ended
-                await send(session.event(ErrorEvent, error=error_info(exc)))
+                seq = message.seq if isinstance(message, InputMessage) else input_seq(data)
+                await send(session.event(ErrorEvent, error=error_info(exc), seq=seq))
             except StreamLensError as exc:
                 await send(session.event(ErrorEvent, error=error_info(exc), fatal=True))
                 hub.log.add("protocol.error", exc.message, "error", session_id=session.id)

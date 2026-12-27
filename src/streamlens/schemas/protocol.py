@@ -20,6 +20,7 @@ measure round trips.
 
 from __future__ import annotations
 
+import re
 import struct
 from typing import Annotated, Any, Literal
 
@@ -209,6 +210,8 @@ class MetricsEvent(Event):
 class ErrorEvent(Event):
     type: Literal["error"] = "error"
     error: ErrorInfo
+    #: The input that could not be read, if the error is about one.
+    seq: int | None = None
     #: The server closes the connection after a fatal error.
     fatal: bool = False
 
@@ -270,6 +273,15 @@ def split_frame(data: bytes) -> tuple[bytes, bytes]:
     if length > _MAX_HEADER or 8 + length > len(data):
         raise ProtocolError("Binary frame header is truncated or too large.")
     return data[8 : 8 + length], data[8 + length :]
+
+
+def input_seq(data: str | bytes) -> int | None:
+    """Sequence number of a message that is too large to parse, if it starts like an input."""
+    start: str | bytes = data[:200]
+    if isinstance(start, bytes):
+        start = start[8:].decode("utf-8", "replace")
+    found = re.match(r'\s*{\s*"type"\s*:\s*"input"\s*,\s*"seq"\s*:\s*(\d{1,15})\b', start)
+    return int(found[1]) if found else None
 
 
 def _decode(

@@ -338,6 +338,26 @@ async def test_waiting_clients_stay_connected_by_answering_heartbeats(server: An
     await client.finish()
 
 
+async def test_inputs_without_a_result_are_reported(server: Any) -> None:
+    """A client that waits for the result of an input must always hear about it."""
+    client = await Client.open(server.url, start("shapes-baseline", options={"sample_every": 5}))
+    await client.send_image(5, sl.SyntheticFrames(1).frame(0))
+    assert (await client.next("output")).seq == 5
+    for seq, reason in ((6, "sampled_out"), (3, "out_of_order")):
+        await client.send_image(seq, sl.SyntheticFrames(1).frame(0), ts=7.0)
+        event = await client.next("dropped", "output")
+        assert (event.type, event.seq, event.reason, event.client_ts) == (
+            "dropped", seq, reason, 7.0,
+        )  # fmt: skip
+    await client.send_image(5, sl.SyntheticFrames(1).frame(0))  # a duplicate already has a result
+    await client.socket.send(_frame({"type": "input", "seq": 10}, b"not a jpeg"))
+    assert (await client.next("error", "dropped")).seq == 10
+    await client.socket.send(_frame({"type": "input", "seq": 15}, b"x" * (1024 * 1024 + 70_000)))
+    event = await client.next("error", "dropped")
+    assert (event.error.code, event.seq) == ("payload_too_large", 15)
+    await client.finish()
+
+
 async def test_the_test_client_reads_on_while_the_connection_closes() -> None:
     """A ping must not hold up reading: a closing connection sends it only once all is read."""
     beat = {"type": "heartbeat", "schema_version": "1.0", "session_id": "s", "stream_id": "s",

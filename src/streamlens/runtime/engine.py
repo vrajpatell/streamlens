@@ -96,6 +96,9 @@ class EventSink:
 
     async def on_dropped(self, item: WorkItem, reason: str) -> None: ...
 
+    async def on_ignored(self, seq: int, reason: str, client_ts: float | None) -> None:
+        """An input was not accepted: ``sampled_out`` or ``out_of_order``."""
+
     async def on_chunk(self, item: WorkItem, index: int, value: Any, elapsed_ms: float) -> None: ...
 
     async def on_result(self, item: WorkItem, result: ItemResult) -> None: ...
@@ -385,10 +388,13 @@ class StreamSession:
             if seq is None:
                 seq = self._last_seq + 1
             elif not self._check_sequence(seq):
+                if seq not in self._seen_set:  # a duplicate shares the result of the original
+                    await self._ignore(seq, "out_of_order", client_ts)
                 return False
             self._remember(seq)
             if self._sampled_out(seq):
                 self.counters.sampled_out += 1
+                await self._ignore(seq, "sampled_out", client_ts)
                 return False
             if isinstance(value, AudioChunk):
                 self.sample_rate = value.sample_rate
@@ -503,6 +509,10 @@ class StreamSession:
                 return True
             self._last_accept = current
         return False
+
+    async def _ignore(self, seq: int, reason: str, client_ts: float | None) -> None:
+        for sink in self.sinks:
+            await sink.on_ignored(seq, reason, client_ts)
 
     async def _drop(self, item: WorkItem, reason: str, *, outstanding: bool = True) -> None:
         self.counters.dropped += 1

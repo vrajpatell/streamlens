@@ -28,7 +28,7 @@ Sessions are named by id, the start of an id, or name; for a name the newest ses
 | 0 | Success |
 | 1 | The command failed |
 | 2 | Wrong usage or configuration |
-| 3 | The command worked and found a regression, a difference with `--fail-on-change`, or damaged data |
+| 3 | The command worked and found a regression, nothing that could be compared, a difference with `--fail-on-change`, or damaged data |
 | 130 | Interrupted |
 
 ## Machine-readable output

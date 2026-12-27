@@ -157,6 +157,7 @@ const SESSION_TONES: Record<string, Tone> = {
   failed: "bad",
   match: "good",
   changed: "warn",
+  inconclusive: "warn",
   regression: "bad",
   ok: "good",
   error: "bad",

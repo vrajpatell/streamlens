@@ -691,6 +691,18 @@
           "error": {
             "$ref": "#/$defs/ErrorInfo"
           },
+          "seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Seq"
+          },
           "fatal": {
             "default": false,
             "title": "Fatal",
@@ -705,6 +717,7 @@
           "server_ms",
           "type",
           "error",
+          "seq",
           "fatal"
         ],
         "title": "ErrorEvent",

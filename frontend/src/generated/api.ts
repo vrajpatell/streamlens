@@ -213,7 +213,7 @@ export interface RegressionReport {
   baseline_accuracy: number | null;
   candidate_accuracy: number | null;
   tolerance: Record<string, unknown>;
-  verdict: "match" | "changed" | "regression";
+  verdict: "match" | "changed" | "regression" | "inconclusive";
   reasons: string[];
 }
 

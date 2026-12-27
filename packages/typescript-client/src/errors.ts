@@ -29,10 +29,16 @@ export class ProtocolError extends StreamLensError {
 export class ServerError extends StreamLensError {
   /** Python exception type, when the failure came from user code. */
   readonly exception: string | null;
+  /** The input the server could not read, if the error is about one. */
+  readonly seq: number | undefined;
 
-  constructor(info: Pick<ErrorInfo, "code" | "message"> & { exception?: string | null }) {
+  constructor(
+    info: Pick<ErrorInfo, "code" | "message"> & { exception?: string | null },
+    seq?: number,
+  ) {
     super(info.code, info.message);
     this.exception = info.exception ?? null;
+    this.seq = seq;
   }
 }
 

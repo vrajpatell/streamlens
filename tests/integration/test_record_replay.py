@@ -493,3 +493,21 @@ def test_locked_store_is_not_called_corrupt(
             sl.Store(tmp_path).list_records()
         other.execute("ROLLBACK")
     assert sl.Store(tmp_path).list_records() == ([], 0)
+
+
+def test_recorded_inputs_are_what_the_processor_received(store: sl.Store) -> None:
+    def careless(value: dict[str, Any]) -> int:
+        value["n"] += 1000
+        value["seen"].append(True)
+        return int(value["n"])
+
+    inputs = [{"n": i, "seen": []} for i in range(300)]
+    with sl.record("careless", store=store) as recorder:
+        session = recorder.run(careless, inputs)
+    assert [frame.input for frame in session.frames()] == [{"n": i, "seen": []} for i in range(300)]
+    assert session.verify().ok
+    replay = session.replay(careless)
+    assert (replay.report.verdict, replay.report.input_mismatches) == ("match", 0)
+    with session.step(careless) as debugger:
+        stepped = debugger.next()
+    assert stepped is not None and (stepped.input, stepped.output) == ({"n": 0, "seen": []}, 1000)

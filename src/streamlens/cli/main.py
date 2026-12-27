@@ -519,7 +519,7 @@ def _replay(args: argparse.Namespace) -> int:
         data,
         lambda: regression_text(result.report) + (f"\nStored as {stored}" if stored else ""),
     )
-    return EXIT_FINDING if result.report.verdict == "regression" else EXIT_OK
+    return EXIT_FINDING if result.report.verdict in ("regression", "inconclusive") else EXIT_OK
 
 
 def _compare(args: argparse.Namespace) -> int:
@@ -553,7 +553,7 @@ def _compare(args: argparse.Namespace) -> int:
         data = regression.model_dump(mode="json")
         _write_report(args, data, lambda: regression_markdown(regression))
         _emit(args, data, lambda: regression_text(regression))
-    failing = ("regression", "changed") if args.fail_on_change else ("regression",)
+    failing = {"regression", "inconclusive", *(["changed"] if args.fail_on_change else [])}
     return EXIT_FINDING if regression.verdict in failing else EXIT_OK
 
 

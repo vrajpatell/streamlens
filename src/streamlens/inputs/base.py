@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterable, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator
 from pathlib import Path
 from typing import Any, Protocol, cast, runtime_checkable
 
@@ -76,7 +76,7 @@ def resolve_source(source: Any, *, kind: str = "json") -> InputSource:
     )
 
 
-async def iterate(source: InputSource) -> AsyncIterator[InputItem]:
+async def iterate(source: InputSource) -> AsyncGenerator[InputItem, None]:
     """Iterate any source asynchronously and close it afterwards."""
     iterator = source.items()
     if isinstance(iterator, AsyncIterator):

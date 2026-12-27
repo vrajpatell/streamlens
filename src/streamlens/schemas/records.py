@@ -216,5 +216,6 @@ class RegressionReport(Record):
     baseline_accuracy: float | None = None
     candidate_accuracy: float | None = None
     tolerance: dict[str, Any] = Field(default_factory=dict)
-    verdict: Literal["match", "changed", "regression"] = "match"
+    #: ``inconclusive`` means that no frame could be compared.
+    verdict: Literal["match", "changed", "regression", "inconclusive"] = "match"
     reasons: list[str] = Field(default_factory=list)

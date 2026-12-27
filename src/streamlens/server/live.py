@@ -373,6 +373,12 @@ class LiveSession(EventSink):
         )
         await self.outbox.put(event, droppable=True)
 
+    async def on_ignored(self, seq: int, reason: str, client_ts: float | None) -> None:
+        if self.request.source.type != "client":
+            return  # nobody waits for a result
+        event = self.event(DroppedEvent, seq=seq, trace_id="", client_ts=client_ts, reason=reason)
+        await self.outbox.put(event, droppable=True)
+
     async def on_chunk(self, item: WorkItem, index: int, value: Any, elapsed_ms: float) -> None:
         payload, media_type, body = await encode_payload(self.definition.output, value)
         event = self.event(

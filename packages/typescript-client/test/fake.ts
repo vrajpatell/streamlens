@@ -129,10 +129,11 @@ export const chunk = (id: number, seq: number, index: number, payload: string): 
   payload,
 });
 
-export const failure = (code: string, fatal: boolean): ServerEvent => ({
+export const failure = (code: string, fatal: boolean, seq: number | null = null): ServerEvent => ({
   ...base(-1),
   type: "error",
   error: { code, message: code, exception: null, traceback: null },
+  seq,
   fatal,
 });
 

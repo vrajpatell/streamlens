@@ -7,6 +7,8 @@ import logging
 import re
 import statistics
 from collections.abc import Callable
+from contextlib import aclosing
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -158,6 +160,7 @@ async def abenchmark(
     from streamlens.profiling.metrics import MetricsCollector
     from streamlens.profiling.resources import ResourceSampler
     from streamlens.profiling.stats import summarize
+    from streamlens.recording.recorder import snapshot_value
     from streamlens.replay.engine import MemoryRecorder
     from streamlens.runtime.engine import Executors, StreamSession
 
@@ -172,10 +175,11 @@ async def abenchmark(
     resolved = resolve_source(source, kind=definition.input)
     # Inputs are prepared up front so decoding or rendering does not distort the measurement.
     items: list[InputItem] = []
-    async for item in iterate(resolved):
-        items.append(item)
-        if len(items) >= inputs:
-            break
+    async with aclosing(iterate(resolved)) as stream:
+        async for item in stream:
+            items.append(item)
+            if len(items) >= inputs:
+                break
     if not items:
         raise ConfigurationError("The benchmark source produced no inputs.")
 
@@ -191,6 +195,8 @@ async def abenchmark(
     duration = 0.0
 
     async def one_pass(batch: list[InputItem]) -> tuple[StreamSession, MetricsCollector, float]:
+        # Copied before the clock starts: a processor may modify its input in place.
+        batch = [replace(item, value=snapshot_value(item.value)) for item in batch]
         metrics, memory = MetricsCollector(), MemoryRecorder()
         session = StreamSession(
             definition, config=runtime, sinks=[metrics, memory], executors=executors

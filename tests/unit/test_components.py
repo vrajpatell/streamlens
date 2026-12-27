@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import runpy
 import sys
 import threading
 import time
@@ -33,6 +34,7 @@ from streamlens.outputs import codec
 from streamlens.outputs.normalize import normalize_output, normalize_predictions, to_jsonable
 from streamlens.plugins import Plugin, PluginRegistry
 from streamlens.profiling import MetricsCollector, ResourceSampler, capture_environment
+from streamlens.server.jobs import MAX_KEPT, MAX_RUNNING, Job, JobRunner
 from streamlens.tracking import TrackerSink, flatten_metrics, resolve_tracker
 from streamlens.utils import redact, require, run_sync
 
@@ -693,3 +695,104 @@ def test_failed_frames_count_against_accuracy() -> None:
     data = [{"input": i, "label": "yes"} for i in range(4)]
     result = sl.compare({"fragile": fragile}, data, trials=1).models["fragile"]
     assert (result.accuracy, result.labelled, result.errors) == (0.75, 4, 1)
+
+
+def test_models_cannot_change_each_others_inputs() -> None:
+    def careless(value: dict[str, Any]) -> int:
+        value["n"] += 1
+        return int(value["n"])
+
+    def careless_array(value: np.ndarray) -> float:
+        value += 1
+        return float(value.sum())
+
+    data = [{"n": i} for i in range(5)]
+    report = sl.compare(
+        {"a": careless, "b": careless, "c": lambda v: v["n"] + 1}, data, trials=2, warmup=5
+    )
+    assert {r.verdict for r in report.regressions.values()} == {"match"}
+    assert data == [{"n": i} for i in range(5)]
+    arrays = sl.compare(
+        {"a": careless_array, "b": careless_array}, [np.zeros(3)] * 4, input="tensor"
+    )
+    assert arrays.regressions["b"].verdict == "match"
+
+    seen: list[int] = []
+    sl.benchmark(
+        lambda v: seen.append(v["n"]) or v.update(n=9), data, input="json", trials=2, warmup=7
+    )
+    assert seen[7:] == [0, 1, 2, 3, 4] * 2 and 9 not in seen
+
+
+@pytest.mark.parametrize("limit", [1, 3])
+def test_compare_reads_no_more_than_the_limit(limit: int) -> None:
+    read: list[int] = []
+    closed: list[bool] = []
+
+    def examples() -> Iterator[int]:
+        try:
+            for i in range(10):
+                read.append(i)
+                yield i
+        finally:
+            closed.append(True)
+
+    report = sl.compare({"a": lambda v: v}, examples(), limit=limit)
+    assert (report.inputs, len(read), closed) == (limit, limit, [True])
+
+
+async def test_jobs_cancelled_before_they_start_free_their_slot() -> None:
+    runner = JobRunner()
+
+    async def wait(job: Job) -> None:
+        await asyncio.sleep(60)
+
+    for _ in range(MAX_RUNNING + 1):
+        job = runner.submit("replay", wait)
+        runner.cancel(job.id)
+        await asyncio.sleep(0.01)
+        assert job.status == "cancelled"
+    started = runner.submit("replay", wait)
+    await asyncio.sleep(0.01)
+    runner.cancel(started.id)
+    await asyncio.sleep(0.01)
+    assert started.status == "cancelled"
+    await runner.close()
+
+
+async def test_job_history_is_bounded_while_an_old_job_runs() -> None:
+    runner = JobRunner()
+    release = asyncio.Event()
+
+    async def wait(job: Job) -> str:
+        await release.wait()
+        return "done"
+
+    async def fail(job: Job) -> None:
+        raise ValueError("no")
+
+    first = runner.submit("replay", wait)
+    for _ in range(MAX_KEPT + 20):
+        latest = runner.submit("comparison", fail)
+        await asyncio.sleep(0.001)
+    assert len(runner.jobs) == MAX_KEPT
+    assert first.id in runner.jobs and latest.id in runner.jobs
+    assert latest.status == "failed" and latest.error is not None
+    release.set()
+    await asyncio.sleep(0.01)
+    assert (first.status, first.result) == ("succeeded", "done")
+
+
+@pytest.mark.parametrize("prefix", ["", "ci / "])
+def test_ci_gate_accepts_only_success(prefix: str) -> None:
+    path = Path(__file__).parents[2] / "scripts" / "ci_gate.py"
+    problems = runpy.run_path(str(path))["problems"]
+
+    def job(name: str, conclusion: str | None, status: str = "completed") -> dict[str, Any]:
+        return {"name": prefix + name, "conclusion": conclusion, "status": status}
+
+    gate = job("ci-passed", None, "in_progress")
+    assert problems([job("tests (a)", "success"), gate]) == []
+    for bad in ("failure", "cancelled", "skipped", "timed_out", None):
+        assert len(problems([job("tests (a)", bad), job("docs", "success"), gate])) == 1
+    assert problems([job("docs", "success")]) and problems([gate])  # nothing was proven

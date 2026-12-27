@@ -58,17 +58,17 @@ about an input repeat its `seq`, `trace_id`, and `client_ts`.
 | `ready` | The session runs. `next_seq` is the first input the server has not seen |
 | `chunk` | Partial result number `index` |
 | `output` | Final result with `status` `ok`, `error`, `timeout`, or `cancelled` |
-| `dropped` | The input was discarded, with a `reason` |
+| `dropped` | The input gets no result, with a `reason` such as `queue_full_oldest`, `sampled_out`, or `out_of_order` |
 | `input` | Preview of an input produced on the server |
 | `metrics` | Measurements so far; `undelivered` counts events skipped for a slow client |
-| `error` | A problem not tied to one input. After `fatal: true` the server disconnects |
+| `error` | A problem outside the model. `seq` names the input if one could not be read. After `fatal: true` the server disconnects |
 | `heartbeat`, `pong`, `ended` | Liveness and end of the session |
 
 ## Guarantees
 
 - **Order.** Results arrive in input order, also with `concurrency` above one.
-- **Accounting.** Every accepted input leads to exactly one `output` or `dropped` event, unless a
-  slow client makes the server skip it.
+- **Accounting.** Every input leads to exactly one `output` or `dropped` event, or an `error` with
+  its `seq`, unless a slow client makes the server skip it. A repeated `seq` is ignored.
 - **Slow clients.** The server keeps at most `outbox_size` events per client. Video and
   prediction events are then replaced by newer ones and counted in `undelivered`. Text and audio
   are never skipped; the session waits.
