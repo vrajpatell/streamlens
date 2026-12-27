@@ -141,6 +141,10 @@ async def test_wav_files_decode_without_extras(tmp_path: Path, width: int, chann
     assert samples.shape == ((800,) if channels == 1 else (800, 2))
     np.testing.assert_allclose(samples.reshape(800, -1)[:, 0], values, atol=2 / full + 1e-6)
     assert items[1].timestamp == pytest.approx(0.03)
+    *same, pause = await collect(sl.AudioFile(path, chunk_seconds=0.03, silence=0.5))
+    assert len(same) == len(items) and pause.timestamp == pytest.approx(0.1)
+    assert pause.value.samples.shape == ((4000,) if channels == 1 else (4000, 2))
+    assert not pause.value.samples.any()
 
 
 async def test_video_and_compressed_audio_files(tmp_path: Path) -> None:

@@ -7,7 +7,6 @@ generation, and speech recognition over a live audio stream.
 
 from __future__ import annotations
 
-import re
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -18,10 +17,17 @@ import numpy as np
 from streamlens.core.context import Context
 from streamlens.core.types import AudioChunk
 from streamlens.errors import ConfigurationError
-from streamlens.integrations.hub import fingerprint, translate_errors
+from streamlens.integrations.hub import (
+    COMMIT_HASH,
+    fingerprint,
+    resolve_commit,
+    resolve_model,
+    translate_errors,
+)
 from streamlens.utils import require
 
-_COMMIT = re.compile(r"[0-9a-f]{40}")
+#: Pipeline options that may name a second repository.
+_PARTS = ("config", "tokenizer", "feature_extractor", "image_processor", "processor")
 
 
 class PipelineAdapter:
@@ -63,7 +69,11 @@ def _pipeline_name(pipeline: Any) -> str:
 
 
 def describe_pipeline(pipeline: Any) -> dict[str, Any]:
-    """Provenance of a loaded pipeline: name, task, exact commit or local fingerprint, dtype."""
+    """Provenance of a loaded pipeline: name, task, local fingerprint, dtype, and device.
+
+    Recent Transformers versions do not say which Hub commit was loaded, and guessing from the
+    cache could name the wrong one. ``load_pipeline`` resolves the commit before loading.
+    """
     model = getattr(pipeline, "model", None)
     config = getattr(model, "config", None)
     info: dict[str, Any] = {
@@ -115,17 +125,23 @@ def load_pipeline(
         )
     if "trust_remote_code" in options:
         raise ConfigurationError("Use allow_remote_code instead of trust_remote_code.")
-    if allow_remote_code and not (Path(model).is_dir() or _COMMIT.fullmatch(revision or "")):
+    if allow_remote_code and not (Path(model).is_dir() or COMMIT_HASH.fullmatch(revision or "")):
         raise ConfigurationError(
             "allow_remote_code needs a pinned commit.",
             hint="Review the repository's Python files, then pass revision=<40-character hash>.",
         )
     model_kwargs = {"use_safetensors": not allow_pickle, **options.pop("model_kwargs", {})}
-    if offline and not Path(model).is_dir():
-        from streamlens.integrations.hub import resolve_model
-
-        model, revision = resolve_model(str(model), revision=revision, offline=True).path, None
-    with translate_errors(str(model), revision):
+    name, commit = str(model), None
+    if not Path(model).is_dir():
+        if offline:
+            found = resolve_model(name, revision=revision, offline=True)
+            model, revision, commit = found.path, None, found.commit
+        elif not any(isinstance(options.get(part), str) for part in _PARTS):
+            # Load exactly the commit that is recorded. A part from another repository has its
+            # own commits, so such a pipeline is loaded as given.
+            commit = resolve_commit(name, revision=revision)
+            revision = commit or revision
+    with translate_errors(name, revision):
         try:
             pipeline = transformers.pipeline(
                 task,
@@ -139,11 +155,15 @@ def load_pipeline(
             if allow_pickle or "safetensors" not in str(exc):
                 raise
             raise ConfigurationError(
-                f"{model} has no safetensors weights.",
+                f"{name} has no safetensors weights.",
                 hint="Pickle-based weights can run code when loaded. Pass allow_pickle=True "
                 "only if you trust their author.",
             ) from exc
-    return PipelineAdapter(pipeline, **(call_options or {}))
+    adapter = PipelineAdapter(pipeline, **(call_options or {}))
+    if commit:
+        adapter.__name__ = name
+        adapter.__streamlens_model__.update(name=name, revision=commit)
+    return adapter
 
 
 class TextGenerator:
@@ -185,13 +205,20 @@ class TextGenerator:
     ) -> TextGenerator:
         """Load a causal language model with safetensors weights and no remote code."""
         transformers = require("transformers", extra="huggingface", feature="Text generation")
+        commit = None
+        if not Path(model).is_dir():
+            commit = resolve_commit(str(model), revision=revision, offline=offline)
+            revision = commit or revision
         common = {"revision": revision, "local_files_only": offline, "trust_remote_code": False}
         with translate_errors(str(model), revision):
             tokenizer = transformers.AutoTokenizer.from_pretrained(str(model), **common)
             loaded = transformers.AutoModelForCausalLM.from_pretrained(
                 str(model), use_safetensors=True, **common
             )
-        return cls(loaded, tokenizer, **options)
+        generator = cls(loaded, tokenizer, **options)
+        if commit:
+            generator.__streamlens_model__["revision"] = commit
+        return generator
 
     def _encode(self, prompt: str) -> dict[str, Any]:
         if getattr(self.tokenizer, "chat_template", None):
@@ -250,7 +277,8 @@ class SpeechRecognizer:
 
     Audio accumulates until a pause or until ``window`` seconds. Every ``step`` seconds the
     segment so far is transcribed again, giving a provisional text that may still change; the
-    text is final once the segment ends. Items without news return ``None``.
+    text is final once the segment ends. Items without news return ``None``. For audio files, add
+    a pause at the end with ``AudioFile(..., silence=1.0)`` so that the last segment ends too.
 
     Output: ``{"text", "final", "start", "end"}`` with times in seconds of the audio stream.
     State lives in ``ctx.state``, so one recognizer serves concurrent sessions.

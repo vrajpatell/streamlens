@@ -57,7 +57,8 @@ if __name__ == "__main__":
     if args.file:
         stream = app.get("transcribe" if args.model else "voice-activity")
         with sl.record("speech-file") as recording:
-            session = recording.run(stream, source=sl.AudioFile(args.file, chunk_seconds=0.1))
+            source = sl.AudioFile(args.file, chunk_seconds=0.1, silence=1.0)
+            session = recording.run(stream, source=source)
         for frame in session.frames():
             if frame.output and frame.output.get("final", True):
                 print(frame.output)

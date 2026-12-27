@@ -7,6 +7,7 @@ never stores, prints, or records a token.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -17,6 +18,7 @@ from pydantic import BaseModel
 from streamlens.errors import ConfigurationError
 from streamlens.utils import require
 
+COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
 _WHOLE_FILE = 16 * 1024 * 1024
 _EDGE = 1024 * 1024
 
@@ -145,6 +147,29 @@ def resolve_model(
             ignore_patterns=["*.bin", "*.pt", "*.pth", "*.ckpt", "*.h5", "*.msgpack", "*.pkl"],
         )
     return ResolvedModel(id=repo_id, commit=Path(path).name, path=path)
+
+
+def resolve_commit(
+    repo_id: str, *, revision: str | None = None, offline: bool = False
+) -> str | None:
+    """Exact commit behind a branch, a tag, or the default branch.
+
+    ``None`` if the repository has no ``config.json``, which is how the commit is looked up.
+    """
+    if revision and COMMIT_HASH.fullmatch(revision):
+        return revision
+    errors = require("huggingface_hub.errors", extra="huggingface", feature="Hugging Face Hub")
+    with translate_errors(repo_id, revision):
+        try:
+            path = _hub().hf_hub_download(
+                repo_id, "config.json", revision=revision, local_files_only=offline
+            )
+        except errors.LocalEntryNotFoundError:
+            raise
+        except errors.EntryNotFoundError:
+            return None
+    commit = Path(path).parent.name
+    return commit if COMMIT_HASH.fullmatch(commit) else None
 
 
 def cached_models(*, cache_dir: str | Path | None = None) -> list[dict[str, Any]]:

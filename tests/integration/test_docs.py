@@ -2,11 +2,12 @@
 
 Blocks of one page run in order and share their variables. A comment such as
 ``<!-- needs: gradio -->`` before a block skips it when that package is missing; ``needs: hub``
-marks code that downloads a model, which is only compiled.
+marks code that downloads a model. It is only compiled, unless ``STREAMLENS_TEST_HUB=1``.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 from importlib.util import find_spec
@@ -26,6 +27,12 @@ LINK = re.compile(r"\]\((?!https?:|#|mailto:)([^)#\s]+)(?:#[^)]*)?\)")
 
 def blocks(page: Path, language: str) -> list[tuple[str, str]]:
     return [(m[1] or "", m[3]) for m in BLOCK.finditer(page.read_text()) if m[2] == language]
+
+
+def available(needs: str) -> bool:
+    if needs == "hub":
+        return os.environ.get("STREAMLENS_TEST_HUB") == "1"
+    return not needs or find_spec(needs) is not None
 
 
 def name(page: Path) -> str:
@@ -50,7 +57,7 @@ def test_python_blocks(page: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPat
         with sl.use_app(sl.App()):
             for needs, code in blocks(page, "python"):
                 compiled = compile(code, name(page), "exec")
-                if needs == "hub" or (needs and find_spec(needs) is None):
+                if not available(needs):
                     continue
                 try:
                     exec(compiled, namespace)

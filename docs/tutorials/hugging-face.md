@@ -32,7 +32,7 @@ classifier = pipeline("image-classification", model="google/mobilenet_v2_1.0_224
 
 
 @sl.stream(input="webcam", output="predictions")
-def classify(frame: PIL.Image.Image):
+def top_three(frame: PIL.Image.Image):
     return classifier(frame, top_k=3)
 ```
 
@@ -47,7 +47,7 @@ from streamlens.integrations.transformers import load_pipeline
 classifier = load_pipeline(
     "image-classification",
     "google/mobilenet_v2_1.0_224",
-    revision="main",  # a commit hash makes runs reproducible
+    revision="main",  # a commit hash keeps later runs on the same weights
     offline=False,  # True: use the local cache, never the network
     call_options={"top_k": 3},
 )
@@ -56,7 +56,9 @@ classifier = load_pipeline(
 - Weights must be safetensors. Pickle files can run code; allow them with `allow_pickle=True`.
 - Code from a model repository never runs unless you pass `allow_remote_code=True` **and** a full
   commit hash.
-- The commit hash, or a fingerprint of a local directory, is stored with every recording.
+- A branch or tag is resolved to its exact commit first. That commit, or a fingerprint of a local
+  directory, is stored with every recording. A plain `transformers.pipeline` does not tell which
+  commit it loaded; pass `revision=` to `@sl.stream` to record it.
 
 Find and check models before using them:
 

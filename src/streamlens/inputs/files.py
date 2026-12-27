@@ -41,13 +41,22 @@ class VideoFile:
 
 
 class AudioFile:
-    """An audio file split into chunks. WAV works without extras; other formats need ``audio``."""
+    """An audio file split into chunks. WAV works without extras; other formats need ``audio``.
+
+    ``silence`` seconds are added at the end, for processors such as ``SpeechRecognizer`` that
+    finish a sentence only when they hear a pause.
+    """
 
     kind = "audio"
 
-    def __init__(self, path: str | Path | bytes, *, chunk_seconds: float = 0.5) -> None:
+    def __init__(
+        self, path: str | Path | bytes, *, chunk_seconds: float = 0.5, silence: float = 0.0
+    ) -> None:
         if chunk_seconds <= 0:
             raise ConfigurationError("chunk_seconds must be positive.")
+        if silence < 0:
+            raise ConfigurationError("silence must not be negative.")
+        self.silence = silence
         self._data = path if isinstance(path, bytes) else None
         self.path = Path("<bytes>") if isinstance(path, bytes) else Path(path)
         self.chunk_seconds = chunk_seconds
@@ -59,10 +68,14 @@ class AudioFile:
     def items(self) -> Iterator[InputItem]:
         is_wav = self._data[:4] == b"RIFF" if self._data else self.path.suffix.lower() == ".wav"
         reader = self._wav if is_wav else self._decoded
-        position = 0.0
+        position, chunk = 0.0, None
         for chunk in reader():
             yield InputItem(chunk, timestamp=position)
             position += chunk.duration
+        if chunk is not None and self.silence:
+            shape = (round(self.silence * chunk.sample_rate), *chunk.samples.shape[1:])
+            quiet = AudioChunk(np.zeros(shape, np.float32), chunk.sample_rate)
+            yield InputItem(quiet, timestamp=position)
 
     def _wav(self) -> Iterator[AudioChunk]:
         try:

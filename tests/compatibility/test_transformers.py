@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import threading
 from pathlib import Path
 from typing import Any
@@ -11,8 +12,10 @@ import numpy as np
 import pytest
 
 import streamlens as sl
+from streamlens.core.processor import describe_target
 from streamlens.errors import ConfigurationError
 from streamlens.inputs import SyntheticAudio, SyntheticFrames
+from streamlens.outputs.codec import encode_wav
 
 from .conftest import need, record_run
 
@@ -119,6 +122,35 @@ def test_loading_pins_formats_and_remote_code(models: Path) -> None:
         load_pipeline("image-classification", "someone/not-cached", offline=True)
 
 
+@pytest.fixture
+def cached(models: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """A Hub cache in which "main" moved on from an older commit; nothing contacts the Hub."""
+    hub = need("huggingface_hub")
+    monkeypatch.setattr(hub.constants, "HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setattr(hub.constants, "HF_HUB_OFFLINE", True)
+    commits = {"old": "a" * 40, "main": "b" * 40}
+    for source, repo in (("vit", "models--acme--vit"), ("gpt", "models--acme--gpt")):
+        root = tmp_path / "hub" / repo
+        (root / "refs").mkdir(parents=True)
+        for ref, commit in commits.items():
+            (root / "refs" / ref).write_text(commit)
+            shutil.copytree(models / source, root / "snapshots" / commit)
+    return commits
+
+
+@pytest.mark.parametrize("offline", [True, False])
+def test_the_exact_commit_is_recorded(cached: dict[str, str], offline: bool) -> None:
+    for revision, commit in ((None, cached["main"]), ("old", cached["old"])):
+        model = load_pipeline(
+            "image-classification", "acme/vit", revision=revision, offline=offline
+        )
+        info = describe_target(model)
+        assert (info["name"], info["revision"]) == ("acme/vit", commit)
+        writer = TextGenerator.from_pretrained("acme/gpt", revision=revision, offline=offline)
+        info = describe_target(writer)
+        assert (info["name"], info["revision"]) == ("acme/gpt", commit)
+
+
 def test_pickle_weights_are_refused_by_default(models: Path, tmp_path: Path) -> None:
     target = tmp_path / "pickled"
     target.mkdir()
@@ -159,6 +191,17 @@ def test_speech_recognition_converts_and_resamples(models: Path) -> None:
     assert converted["sampling_rate"] == 16_000
     assert converted["raw"].shape == (16_000,)
     assert isinstance(asr(stereo)["text"], str)
+
+
+def test_audio_files_end_with_a_final_transcript(tmp_path: Path) -> None:
+    path = tmp_path / "speech.wav"
+    tone = np.sin(np.linspace(0, 900, 16_000)).astype(np.float32) * 0.3
+    path.write_bytes(encode_wav(sl.AudioChunk(tone, 16_000)))  # stops without a pause
+    app = sl.App(store=tmp_path / "store")
+    app.stream(SpeechRecognizer(lambda _: "hello"), input="microphone", output="json", name="s")
+    source = sl.AudioFile(path, chunk_seconds=0.1, silence=1.0)
+    last = [f.output for f in record_run(app, "s", source).frames() if f.output][-1]
+    assert (last["text"], last["final"], last["start"]) == ("hello", True, 0.0)
 
 
 def test_live_speech_segments(models: Path, tmp_path: Path) -> None:
