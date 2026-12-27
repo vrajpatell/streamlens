@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 
 import pytest
 
+import streamlens as sl
 from streamlens._version import __version__
 from streamlens.cli.main import TEMPLATES, load_app, main
 
@@ -44,8 +46,6 @@ def run(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, Any]:
 
 @pytest.fixture
 def session_id(app_file: str) -> str:
-    import streamlens as sl
-
     app = load_app(app_file)
     with sl.record("cli") as recording:
         return recording.run(app.get("good"), source="synthetic:frames=30").id
@@ -180,3 +180,36 @@ def test_module_entry_point_and_broken_pipe() -> None:
         [sys.executable, "-m", "streamlens", "version"], capture_output=True, text=True
     )
     assert result.stdout.strip() == f"streamlens {__version__}"
+
+
+@pytest.mark.parametrize("command", ["script", "cli"])
+def test_reports_print_on_terminals_without_unicode(tmp_path: Path, command: str) -> None:
+    """Windows consoles and CI logs often use an encoding that lacks most characters."""
+    script = tmp_path / "labels.py"
+    script.write_text(
+        "import streamlens as sl\n"
+        "def model(value): return [{'label': '\\u732b' if value else 'x', 'score': 1.0}]\n"
+        "def other(value): return [{'label': 'dog', 'score': 1.0}]\n"
+        "app = sl.App()\n"
+        "app.stream(other, name='other', input='json', output='predictions')\n"
+        "if __name__ == '__main__':\n"
+        "    with sl.record('\\u732b') as recording:\n"
+        "        session = recording.run(model, source=[1], output='predictions')\n"
+        "    session.replay(other).show()\n",
+        encoding="utf-8",
+    )
+    env = {
+        **os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0",
+        "STREAMLENS_HOME": str(tmp_path / "home"),
+    }  # fmt: skip
+    ran = subprocess.run([sys.executable, str(script)], env=env, capture_output=True)
+    if command == "cli":
+        with sl.use_app(sl.App()):
+            session = sl.list_sessions(store=tmp_path / "home")[-1]
+        replay = ["replay", session.id, "--app", str(script), "--stream", "other"]
+        ran = subprocess.run(
+            [sys.executable, "-m", "streamlens", *replay], env=env, capture_output=True
+        )
+        assert ran.returncode == 0, ran.stderr  # changed, but no labels to call it worse
+    assert not ran.stderr
+    assert b"'\\u732b'" in ran.stdout

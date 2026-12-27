@@ -665,7 +665,7 @@ def write(suite: Suite, directory: Path, seconds: float, skipped: dict[str, str]
         "## Environment", "", environment_markdown(environment), "", "## Limitations", "",
         *(f"- {limit}" for limit in LIMITS), "",
     ]  # fmt: skip
-    (directory / "report.md").write_text("\n".join(lines))
+    (directory / "report.md").write_text("\n".join(lines), encoding="utf-8")
 
 
 async def main() -> int:
