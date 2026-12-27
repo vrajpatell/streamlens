@@ -32,6 +32,6 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
-    "@types/node": "^22.10.0"
+    "@types/node": "^26.6.12"
   }
 }
