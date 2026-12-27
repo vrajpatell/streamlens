@@ -141,8 +141,15 @@ test("find the regression, step through it, and download the report", async ({ p
   await page.keyboard.press("Shift+ArrowRight");
   await expect(page.getByRole("heading", { name: "Frame 130" })).toBeVisible();
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Frame 133" })).toBeVisible();
+  // Playback keeps moving, so wait for any later frame and not for one exact number.
+  await expect
+    .poll(async () => {
+      const title = await page.getByRole("heading", { name: /^Frame \d+/ }).textContent();
+      return Number(/\d+/.exec(title ?? "")?.[0]);
+    })
+    .toBeGreaterThanOrEqual(133);
   await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: "Download report" }).click();
   const report = await readFile(await (await download).path(), "utf8");

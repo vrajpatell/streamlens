@@ -327,8 +327,18 @@ async def test_resume_requires_the_token(server: Any) -> None:
     await client.finish()
 
 
+async def test_waiting_clients_stay_connected_by_answering_heartbeats(server: Any) -> None:
+    client = await Client.open(server.url, start("echo"))
+    with pytest.raises(TimeoutError):
+        await client.next("ended", timeout=1.6)  # longer than the idle timeout
+    await client.send({"type": "input", "seq": 0, "data": 1})
+    assert (await client.next("output")).payload == 1
+    await client.finish()
+
+
 async def test_silent_clients_time_out_but_heartbeats_flow(server: Any) -> None:
     client = await Client.open(server.url, start("echo"))
+    client.answers_heartbeats = False
     await client.next("heartbeat")
     with pytest.raises(ConnectionClosed):
         while True:

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from typing import Any
 
 from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed
 
 from streamlens.outputs import codec
 from streamlens.schemas.protocol import InputMessage, decode_server, encode_frame
@@ -16,6 +18,9 @@ class Client:
         self.socket = socket
         self.events: list[Any] = []
         self.bodies: dict[int, bytes | None] = {}
+        #: Like a real client, answer heartbeats. Otherwise the server gives up on a client that
+        #: only waits, e.g. for a recording to be finished on a slow disk.
+        self.answers_heartbeats = True
 
     @classmethod
     async def open(cls, url: str, first: dict[str, Any], **options: Any) -> Client:
@@ -35,6 +40,9 @@ class Client:
                 event, body = decode_server(await self.socket.recv())
                 self.events.append(event)
                 self.bodies[event.event_id] = body
+                if event.type == "heartbeat" and self.answers_heartbeats:
+                    with contextlib.suppress(ConnectionClosed):
+                        await self.send({"type": "ping", "id": 0, "client_ts": 0.0})
                 if not kinds or event.type in kinds:
                     return event
 
