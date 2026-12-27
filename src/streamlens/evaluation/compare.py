@@ -22,7 +22,7 @@ from streamlens.replay.divergence import Comparator, Tolerance, diff_frames
 from streamlens.replay.engine import MemoryRecorder
 from streamlens.runtime.engine import Executors, StreamSession
 from streamlens.schemas.records import RegressionReport, ResourceUsage, Summary
-from streamlens.utils import run_sync, utc_now
+from streamlens.utils import echo, run_sync, utc_now
 
 
 class ModelResult(BaseModel):
@@ -57,7 +57,7 @@ class ComparisonReport(BaseModel):
         """Print a readable summary."""
         from streamlens.evaluation.report import comparison_text
 
-        print(comparison_text(self))
+        echo(comparison_text(self))
 
     def to_markdown(self) -> str:
         from streamlens.evaluation.report import comparison_markdown

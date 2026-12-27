@@ -15,15 +15,15 @@ For the design see [docs/architecture.md](docs/architecture.md); for the reasons
 | 4 Hugging Face, Gradio, FastRTC, Trackio, ONNX | done | `integrations/`, `tracking/` |
 | 5 Comparison, benchmarks, profiling | done | `evaluation/`, `profiling/`, `benchmarks/` |
 | 6 MCP server and plugins | done | `mcp/`, `plugins/`, `examples/plugins/` |
-| 7 Examples, documentation, CI | done; CI has not run yet | `examples/`, `docs/`, `.github/` |
+| 7 Examples, documentation, CI | done | `examples/`, `docs/`, `.github/` |
 | 8 Engineering review | done | see below |
 
 ## Checks on the final code
 
 | Check | Result |
 |---|---|
-| pytest, Python 3.12 / 3.11 | 398 / 398 passed |
-| pytest, Python 3.13 with Gradio 6 | 412 passed, 9 skipped because of missing packages |
+| pytest, Python 3.12 / 3.11 | 400 / 400 passed |
+| pytest, Python 3.13 with Gradio 6 | 414 passed, 9 skipped because of missing packages |
 | Integration suites with Transformers, Hub, Datasets, ONNX, Trackio, Gradio 5, FastRTC | 49 passed |
 | Vitest: dashboard / client | 34 / 20 passed |
 | Playwright, Chromium, three viewports, light and dark | 50 passed |
@@ -31,7 +31,7 @@ For the design see [docs/architecture.md](docs/architecture.md); for the reasons
 | Documentation build, strict | clean |
 | Wheel in clean environments: core only and `[ui]` | works |
 | Docker image: build, health check, token, non-root user | works |
-| Workflow files | pass `actionlint`; **never executed** |
+| Workflow files | pass `actionlint`; `ci.yml` runs on every pull request |
 
 Branch coverage: runtime 90.7%, recording 93.2%, replay 90.0%, server 85.3%, CLI 83.3%. The overall
 figure of 81% (lines and branches) counts `integrations/` as uncovered, because those tests run in
@@ -42,8 +42,8 @@ recording, SmolLM2-135M on a question, and the code of the Hugging Face tutorial
 
 ## Not verified
 
-- macOS and Windows. The code avoids platform-specific calls, but only CI will tell.
-- Any GitHub Actions workflow, including release and documentation deployment.
+- macOS and Windows beyond the automated tests in CI.
+- The compatibility, release, and documentation deployment workflows. They have never run.
 - GPUs. Device memory is reported when PyTorch provides it; no GPU was available.
 - Physical cameras and microphones. The browser tests use Chromium's simulated devices.
 - WebRTC across a real network, and TURN servers.
@@ -72,6 +72,10 @@ Each has a regression test.
 - Recent Transformers versions no longer reveal the loaded commit, so it was missing from
   recordings. `load_pipeline` now resolves it first.
 - Audio files that end without a pause never got a final transcript.
+- Quantized ONNX models gave different results on x86 processors without VNNI, because 8-bit weights
+  overflow there. Found by the first CI run; `quantize` now uses 7 of the 8 bits.
+- Printing a report failed on terminals whose encoding lacks a character of a label, as is common on
+  Windows.
 - The Gradio comparison offered streams that do not fit the chosen session.
 
 ## Known limits
@@ -89,7 +93,7 @@ Each has a regression test.
 
 ## How to continue
 
-1. Push the branch and let CI run. Expect findings on Windows and macOS first.
+1. Merge the first pull request once CI is green.
 2. Work through [the release checklist](docs/community/release-checklist.md).
 3. Pick from [the roadmap](docs/community/roadmap.md) or the
    [contributor tasks](docs/community/contributor-tasks.md).

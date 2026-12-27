@@ -71,6 +71,14 @@ def test_quantized_copy(linear: Path, tmp_path: Path) -> None:
     a, b = original(1.0), reduced(1.0)
     assert not np.array_equal(a, b)
     np.testing.assert_allclose(a, b, atol=1.0)
+    # Full 8-bit weights overflow 16-bit sums on x86 processors without VNNI, which would make the
+    # same file give different results on different machines.
+    weights = [
+        onnx.numpy_helper.to_array(tensor)
+        for tensor in onnx.load(str(small)).graph.initializer
+        if tensor.data_type == onnx.TensorProto.INT8 and len(tensor.dims) == 2
+    ]
+    assert weights and all(np.abs(w.astype(int)).max() <= 64 for w in weights)
     with pytest.raises(ConfigurationError, match="different file"):
         quantize(linear, linear)
 

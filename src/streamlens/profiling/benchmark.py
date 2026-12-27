@@ -16,7 +16,7 @@ from streamlens.config import RuntimeConfig
 from streamlens.errors import ConfigurationError
 from streamlens.profiling.environment import capture_environment
 from streamlens.schemas.records import ResourceUsage, Summary
-from streamlens.utils import run_sync, utc_now
+from streamlens.utils import echo, run_sync, utc_now
 
 if TYPE_CHECKING:
     from streamlens.core.types import InputItem
@@ -49,7 +49,7 @@ class BenchmarkResult(BaseModel):
     limitations: list[str] = Field(default_factory=list)
 
     def show(self) -> None:
-        print(self.to_text())
+        echo(self.to_text())
 
     def to_text(self) -> str:
         from streamlens.evaluation.report import table
