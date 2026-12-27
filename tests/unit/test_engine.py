@@ -598,3 +598,123 @@ async def test_sinks_are_closed_when_a_later_one_cannot_start(store: sl.Store) -
     with pytest.raises(RuntimeError, match="no connection"):
         await session.start()
     assert store.resolve("half-started").status == "failed"
+
+
+async def test_closing_while_a_producer_waits_records_every_input(store: sl.Store) -> None:
+    release = asyncio.Event()
+
+    async def wait(value: int) -> int:
+        await release.wait()
+        return value
+
+    class SlowToHearAboutDrops(EventSink):
+        async def on_dropped(self, item: WorkItem, reason: str) -> None:
+            await asyncio.sleep(0.2 if item.seq == 2 else 0)
+
+    recorder = Recorder(store, "closing")
+    config = RuntimeConfig.build(backpressure="block", queue_size=1)
+    session = StreamSession(
+        definition_of(wait, input="json"),
+        config=config,
+        sinks=[SlowToHearAboutDrops(), recorder],
+    )
+    await session.start()
+    producers = [asyncio.create_task(session.submit(i)) for i in range(3)]
+    await asyncio.sleep(0.05)
+    await session.close(drain=False)
+    results = await asyncio.gather(*producers, return_exceptions=True)
+    assert results[:2] == [True, True]
+    assert isinstance(results[2], SessionClosedError)
+    recorded = sl.load_session("closing", store=store)
+    assert [f.status for f in recorded.frames()] == ["cancelled", "dropped", "dropped"]
+    assert recorded.verify().ok
+
+
+async def test_pausing_a_source_keeps_the_original_spacing() -> None:
+    session, sink = make(double)
+    arrivals: list[float] = []
+
+    async def source() -> AsyncIterator[sl.InputItem]:
+        for index in range(4):
+            yield sl.InputItem(index, timestamp=index * 0.05)
+
+    class Clock(EventSink):
+        async def on_input(self, item: WorkItem) -> None:
+            arrivals.append(time.perf_counter())
+            if item.seq == 1:
+                session.pause()
+
+    session.sinks.append(Clock())
+    async with session:
+        running = asyncio.create_task(session.run(source(), realtime=True))
+        await asyncio.sleep(0.3)
+        assert len(arrivals) == 2 and session.paused
+        session.resume()
+        await running
+    gaps = np.diff(arrivals)
+    assert gaps[1] > 0.15  # the pause
+    assert gaps[2] > 0.03  # no rush to catch up afterwards
+    assert len(sink.frames) == 4
+
+
+async def test_closing_ends_a_paused_source() -> None:
+    session, sink = make(double)
+
+    async def endless() -> AsyncIterator[sl.InputItem]:
+        while True:
+            yield sl.InputItem(1)
+
+    await session.start()
+    session.pause()
+    running = asyncio.create_task(session.run(endless()))
+    await asyncio.sleep(0.02)
+    await session.close()
+    await asyncio.wait_for(running, 2)
+    assert sink.frames == []
+
+
+async def test_stuck_thread_does_not_block_closing(caplog: pytest.LogCaptureFixture) -> None:
+    release = threading.Event()
+    torn_down: list[bool] = []
+
+    class Stuck:
+        def process(self, value: int) -> int:
+            release.wait(10)
+            return value
+
+        def teardown(self) -> None:
+            torn_down.append(True)
+
+    session, _ = make(Stuck, timeout=0.05)
+    await session.start()
+    await session.submit(1)
+    await session.drain()
+    started = time.perf_counter()
+    try:
+        await session.close(timeout=0.1)
+        assert time.perf_counter() - started < 2
+        assert "still running" in caplog.text
+        assert not torn_down  # the thread may still use what teardown would release
+    finally:
+        release.set()
+
+
+async def test_inline_generators_and_async_postprocessing() -> None:
+    sink = await feed(words, ["a b"], output="text", executor="inline")
+    assert outputs(sink) == ["".join(words("a b"))]
+    app = sl.App()
+    app.stream(double_async, name="next", postprocess=[lambda v: v + 1])
+    recorder = MemoryRecorder()
+    async with StreamSession(app.get("next"), sinks=[recorder]) as session:
+        await session.submit(1)
+    assert outputs(recorder) == [3]
+
+
+async def test_rate_limit_accepts_again_after_the_interval() -> None:
+    session, _ = make(double, max_fps=20)
+    async with session:
+        assert await session.submit(1)
+        assert not await session.submit(2)
+        await asyncio.sleep(0.06)
+        assert await session.submit(3)
+    assert session.counters.sampled_out == 1

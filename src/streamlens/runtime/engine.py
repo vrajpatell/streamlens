@@ -313,6 +313,8 @@ class StreamSession:
                 self.cancel()
             await asyncio.gather(*self._workers, return_exceptions=True)
             self._workers.clear()
+            async with self._submit_lock:
+                pass  # a producer that was waiting reports its dropped input before sinks close
             stuck = [future for future in self._abandoned.values() if not future.done()]
             if stuck:
                 await asyncio.wait([asyncio.wrap_future(f) for f in stuck], timeout=timeout)
