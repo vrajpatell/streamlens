@@ -64,7 +64,9 @@ class TimelinePoint(BaseModel):
     seq: int
     timestamp: float
     status: str
+    #: Processing time without queue wait.
     ms: float | None = None
+    queue_ms: float | None = None
     label: str | None = None
     score: float | None = None
 
@@ -250,6 +252,7 @@ def create_router(hub: SessionHub, jobs: JobRunner) -> APIRouter:
                 timestamp=frame.timestamp,
                 status=frame.status,
                 ms=frame.timing.processing_ms if frame.timing else None,
+                queue_ms=frame.timing.queue_ms if frame.timing else None,
             )
             output = frame.output.inline if frame.output else None
             if found.record.output_kind == "predictions" and output:

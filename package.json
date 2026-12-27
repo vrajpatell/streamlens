@@ -2,8 +2,13 @@
   "name": "streamlens-workspace",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20.19" },
-  "workspaces": ["packages/typescript-client", "frontend"],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "workspaces": [
+    "packages/typescript-client",
+    "frontend"
+  ],
   "scripts": {
     "build": "npm run build -w @streamlens/client && npm run build -w frontend",
     "lint": "eslint . --max-warnings 0 && prettier --check .",
@@ -22,5 +27,7 @@
     "typescript-eslint": "^8.18.2",
     "vitest": "^3.0.0"
   },
-  "prettier": { "printWidth": 100 }
+  "prettier": {
+    "printWidth": 100
+  }
 }

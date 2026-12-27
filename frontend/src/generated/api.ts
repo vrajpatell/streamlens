@@ -201,6 +201,7 @@ export interface RegressionReport {
   divergent: number;
   first_divergence: Divergence | null;
   divergences: Divergence[];
+  divergent_ranges: [number, number][];
   label_changes: number;
   max_confidence_delta: number | null;
   max_numeric_delta: number | null;
@@ -315,6 +316,7 @@ export interface TimelinePoint {
   timestamp: number;
   status: string;
   ms: number | null;
+  queue_ms: number | null;
   label: string | null;
   score: number | null;
 }

@@ -105,7 +105,9 @@ describe("inputs", () => {
     const images = Promise.all([session.sendImage(slow), session.sendImage(new Blob(["2"]))]);
     await vi.advanceTimersByTimeAsync(60);
     expect(await images).toEqual([1, 2]);
-    expect(FakeSocket.last.sent[2]).toMatchObject({ media_type: "image/png" });
+    expect(FakeSocket.last.sent.filter((m) => m.type === "input")[1]).toMatchObject({
+      media_type: "image/png",
+    });
     session.sendAudio(new Float32Array([0, 1, -2]), 16000);
     expect(FakeSocket.last.sent.at(-1)).toMatchObject({
       seq: 3,

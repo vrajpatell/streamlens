@@ -203,6 +203,8 @@ class RegressionReport(Record):
     first_divergence: Divergence | None = None
     #: The first entries only; ``divergent`` always holds the full count.
     divergences: list[Divergence] = Field(default_factory=list)
+    #: Runs of divergent frames as inclusive ``[first, last]`` sequence numbers, at most 1000.
+    divergent_ranges: list[tuple[int, int]] = Field(default_factory=list)
     label_changes: int = 0
     max_confidence_delta: float | None = None
     max_numeric_delta: float | None = None

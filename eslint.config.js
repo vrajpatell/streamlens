@@ -29,6 +29,12 @@ export default ts.config(
     },
   },
   {
+    files: ["frontend/public/recorder-worklet.js"],
+    languageOptions: {
+      globals: { AudioWorkletProcessor: "readonly", registerProcessor: "readonly" },
+    },
+  },
+  {
     files: ["frontend/**/*.tsx"],
     ...a11y.flatConfigs.recommended,
   },

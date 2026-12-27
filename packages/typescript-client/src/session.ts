@@ -412,9 +412,13 @@ export class Session {
         break;
       case "heartbeat":
         // Answering messages, unlike a timer, is not throttled in background tabs.
-        this.#transmit(encodeFrame({ type: "ping", id: this.#pingId++, client_ts: now() }));
+        this.#ping();
         break;
     }
+  }
+
+  #ping(): void {
+    this.#transmit(encodeFrame({ type: "ping", id: this.#pingId++, client_ts: now() }));
   }
 
   #open(event: ReadyEvent): void {
@@ -434,6 +438,7 @@ export class Session {
     }, period);
     this.#setState("open");
     this.#opened.resolve(undefined);
+    this.#ping();
     this.#flush();
   }
 

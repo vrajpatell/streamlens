@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -136,3 +137,13 @@ def test_comparator_contract() -> None:
         comparator=lambda a, b: np.bool_(True),  # type: ignore[arg-type,return-value]
     )
     assert numpy_bool.divergent == 0
+
+
+def test_divergent_ranges_are_compact(tmp_path: Path) -> None:
+    store = sl.Store(tmp_path)
+    wrong = {0, 3, 4, 5, 9}
+    with sl.record("a", store=store) as recorder:
+        base = recorder.run(lambda v: v, list(range(10)))
+    report = base.replay(lambda v: -1 if v in wrong else v).report
+    assert report.divergent_ranges == [(0, 0), (3, 5), (9, 9)]
+    assert sum(b - a + 1 for a, b in report.divergent_ranges) == report.divergent

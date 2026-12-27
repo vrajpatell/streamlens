@@ -61,6 +61,8 @@ def type_of(schema: dict[str, Any]) -> str:
             return "boolean"
         case "null":
             return "null"
+        case "array" if "prefixItems" in schema:
+            return f"[{', '.join(type_of(item) for item in schema['prefixItems'])}]"
         case "array":
             inner = type_of(schema.get("items", {}))
             return f"({inner})[]" if "|" in inner else f"{inner}[]"

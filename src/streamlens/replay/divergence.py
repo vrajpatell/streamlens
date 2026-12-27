@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from streamlens.recording.session import Frame, Session
 
 MAX_REPORTED = 1000
+MAX_RANGES = 1000
 
 
 @dataclass(frozen=True)
@@ -318,6 +319,7 @@ def diff_frames(
         tolerance=asdict(tol),
     )
     times: tuple[list[float], list[float]] = ([], [])
+    previous_diverged, previous_seq = False, -1
     labelled = {"baseline": [0, 0], "candidate": [0, 0]}
 
     for first, second in _pair(baseline, candidate):
@@ -356,6 +358,8 @@ def diff_frames(
             report.skipped += 1  # reported separately; there is no output to compare
             continue
         report.compared += 1
+        continues, previous = previous_diverged, previous_seq
+        previous_diverged, previous_seq = False, first.seq
         if second.status != "ok":
             report.new_errors += 1
             reason = second.error.message if second.error else second.status
@@ -373,6 +377,12 @@ def diff_frames(
         if difference is None:
             continue
         report.divergent += 1
+        previous_diverged = True
+        ranges = report.divergent_ranges
+        if continues and ranges and ranges[-1][1] == previous:
+            ranges[-1] = (ranges[-1][0], first.seq)
+        elif len(ranges) < MAX_RANGES:
+            ranges.append((first.seq, first.seq))
         report.label_changes += int(difference.kind == "label")
         if len(report.divergences) < MAX_REPORTED:
             report.divergences.append(
