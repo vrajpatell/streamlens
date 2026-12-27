@@ -45,7 +45,7 @@ async def websocket_endpoint(socket: WebSocket, hub: SessionHub) -> None:
     connection: object | None = None
     try:
         try:
-            session = await _handshake(socket, hub)
+            session, connection = await _handshake(socket, hub)
         except StreamLensError as exc:
             await _refuse(socket, exc)
             return
@@ -58,7 +58,6 @@ async def websocket_endpoint(socket: WebSocket, hub: SessionHub) -> None:
             hub.log.add("session.start_failed", str(exc), "error")
             await _refuse(socket, exc)
             return
-        connection = hub.attach(session)
         await _converse(socket, hub, session, connection)
     finally:
         if session is not None and connection is not None:
@@ -73,16 +72,23 @@ async def _receive(socket: WebSocket) -> str | bytes:
     return text if text is not None else message["bytes"]
 
 
-async def _handshake(socket: WebSocket, hub: SessionHub) -> LiveSession:
+async def _handshake(socket: WebSocket, hub: SessionHub) -> tuple[LiveSession, object]:
     async with asyncio.timeout(hub.config.idle_timeout):
         data = await _receive(socket)
     message, _ = decode_client(data, max_bytes=HEADER_ALLOWANCE)
     if isinstance(message, StartMessage):
-        return await hub.open(message)
+        session = await hub.open(message)
+        return session, hub.attach(session)
     if isinstance(message, ResumeMessage):
-        session = await hub.resume(message.session_id, message.token, message.last_event_id)
-        await _send(socket, session.ready(resumed=True))
-        return session
+        session, connection = await hub.resume(
+            message.session_id, message.token, message.last_event_id
+        )
+        try:
+            await _send(socket, session.ready(resumed=True))
+        except BaseException:
+            await hub.detach(session, connection)
+            raise
+        return session, connection
     raise ProtocolError("The first message must be 'start' or 'resume'.")
 
 
@@ -115,19 +121,21 @@ async def _converse(
 ) -> None:
     lock = asyncio.Lock()  # heartbeats, pongs, and events share one socket
 
+    def current() -> bool:
+        return session.connection is connection
+
     async def send(event: Any) -> None:
         async with lock:
             await _send(socket, event)
 
     async def deliver() -> None:
-        while session.connection is connection:
-            data = await session.outbox.take()
-            if data is None:
-                await socket.close(1000, "session ended")
-                return
+        while (data := await session.outbox.take(current)) is not None:
             async with lock:
                 await _send_raw(socket, data)
-        await socket.close(CLOSE_REPLACED, "another connection resumed this session")
+        if current():
+            await socket.close(1000, "session ended")
+        else:
+            await socket.close(CLOSE_REPLACED, "another connection resumed this session")
 
     async def heartbeat() -> None:
         while True:

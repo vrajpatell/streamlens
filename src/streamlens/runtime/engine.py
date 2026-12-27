@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures as cf
+import contextlib
 import contextvars
 import inspect
 import logging
@@ -16,10 +17,13 @@ import os
 import pickle
 import random
 import sys
+import time
 import traceback
 import uuid
+import weakref
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, TypeVar
@@ -33,6 +37,7 @@ from streamlens.core.types import AudioChunk, Conversion, InputItem, convert_inp
 from streamlens.errors import (
     ConfigurationError,
     InferenceTimeoutError,
+    ProcessorCrashedError,
     SessionClosedError,
     StreamLensError,
 )
@@ -106,6 +111,9 @@ class Executors:
         self._max_processes = max_processes or max(1, (os.cpu_count() or 2) - 1)
         self._threads: cf.ThreadPoolExecutor | None = None
         self._processes: cf.ProcessPoolExecutor | None = None
+        self._warm: dict[int, tuple[Any, list[cf.Future[None]]]] = {}
+        #: Pools whose workers were killed on purpose, so their other items deserve a retry.
+        self._killed: weakref.WeakSet[cf.ProcessPoolExecutor] = weakref.WeakSet()
 
     @property
     def threads(self) -> cf.ThreadPoolExecutor:
@@ -122,6 +130,42 @@ class Executors:
             )
         return self._processes
 
+    async def prepare_processes(self, target: Any) -> None:
+        """Start the workers and import ``target`` there, so that no item's time limit pays."""
+        pool = self.processes
+        if id(target) not in self._warm:
+            tries = [pool.submit(_import_target, target) for _ in range(self._max_processes)]
+            self._warm[id(target)] = (target, tries)
+        _, tries = self._warm[id(target)]
+        if all(future.done() and future.exception() is None for future in tries):
+            return
+        await asyncio.to_thread(cf.wait, tries)
+        if any(isinstance(future.exception(), BrokenProcessPool) for future in tries):
+            if self.was_killed(pool):
+                await self.prepare_processes(target)
+                return
+            self.retire_processes(pool)
+            raise ConfigurationError(
+                "The worker processes for executor='process' could not start.",
+                hint="Protect the start of your script with `if __name__ == '__main__':` and "
+                "define the function in a module.",
+            )
+
+    def retire_processes(self, pool: cf.ProcessPoolExecutor, *, kill: bool = False) -> None:
+        """Replace a pool that broke or, with ``kill``, one that holds a stuck worker."""
+        if self._processes is pool:
+            self._processes = None
+            self._warm.clear()
+        if kill and pool not in self._killed:
+            self._killed.add(pool)
+            # Python 3.14 has pool.kill_workers(); earlier versions offer no public way.
+            for process in list((getattr(pool, "_processes", None) or {}).values()):
+                process.kill()
+        pool.shutdown(wait=False)
+
+    def was_killed(self, pool: cf.ProcessPoolExecutor) -> bool:
+        return pool in self._killed
+
     def shutdown(self, *, wait: bool = True) -> None:
         if self._threads is not None:
             self._threads.shutdown(wait=wait, cancel_futures=True)
@@ -129,6 +173,7 @@ class Executors:
         if self._processes is not None:
             self._processes.shutdown(wait=wait, cancel_futures=True)
             self._processes = None
+            self._warm.clear()
 
 
 class _TurnGate:
@@ -223,15 +268,22 @@ class StreamSession:
                 f"Session {self.id} was already started.", hint="Create a new session per run."
             )
         _apply_seed(self.config.seed)
+        started: list[EventSink] = []
         try:
             await asyncio.to_thread(self._processor.open)
             if self.config.executor == "process":
                 self._check_process_support()
+                await self._executors.prepare_processes(self.definition.target)
             self.started_at = now()
             for sink in self.sinks:
+                started.append(sink)
                 await sink.on_start(self)
-        except BaseException:
+        except BaseException as exc:
             self.state = State.CLOSED
+            self._failure = exc
+            for sink in started:  # a recorder must not stay open because a later sink failed
+                with contextlib.suppress(Exception):
+                    await sink.on_close(self)
             await asyncio.to_thread(self._processor.close)
             if self._owns_executors:
                 self._executors.shutdown(wait=False)
@@ -505,6 +557,8 @@ class StreamSession:
             # A timed-out thread still runs. Waiting keeps processors free of unexpected
             # concurrent calls; the delay is visible as queue time.
             await asyncio.wait([asyncio.wrap_future(leftover)])
+        if self.config.executor == "process":
+            await self._executors.prepare_processes(self.definition.target)
         context = Context(
             session_id=self.id,
             stream=self.definition.name,
@@ -590,7 +644,7 @@ class StreamSession:
         emit: Callable[[Any], Awaitable[None]],
     ) -> Any:
         if self.config.executor == "process":
-            return await self._execute_in_process(index, item, outcome)
+            return await self._execute_in_process(item, outcome)
 
         async def offload(fn: Callable[..., T], *args: Any) -> T:
             if self.config.executor == "inline":
@@ -689,25 +743,36 @@ class StreamSession:
                 self._abandoned[index] = future
             raise
 
-    async def _execute_in_process(self, index: int, item: WorkItem, outcome: _Outcome) -> Any:
+    async def _execute_in_process(self, item: WorkItem, outcome: _Outcome) -> Any:
         definition = self.definition
-        outcome.started = now()
-        future = self._executors.processes.submit(
-            _process_entry,
-            definition.target,
-            definition.preprocess,
-            definition.postprocess,
-            self._processor.conversion,
-            definition.output,
-            self.sample_rate,
-            item.value,
-        )
-        try:
-            value, durations = await asyncio.wrap_future(future)
-        except asyncio.CancelledError:
-            if not future.done():
-                self._abandoned[index] = future
-            raise
+        while True:
+            pool = self._executors.processes
+            outcome.started = now()
+            try:
+                future = pool.submit(
+                    _process_entry,
+                    definition.target,
+                    definition.preprocess,
+                    definition.postprocess,
+                    self._processor.conversion,
+                    definition.output,
+                    self.sample_rate,
+                    item.value,
+                )
+                value, durations = await asyncio.wrap_future(future)
+                break
+            except asyncio.CancelledError:
+                if not future.done():  # unlike a thread, a process can be stopped
+                    self._executors.retire_processes(pool, kill=True)
+                raise
+            except BrokenProcessPool as exc:
+                if self._executors.was_killed(pool):
+                    continue  # another item was stopped; this one did nothing wrong
+                self._executors.retire_processes(pool)
+                raise ProcessorCrashedError(
+                    f"The worker process died while processing item {item.seq}.",
+                    hint="Typical causes are a crash in native code and running out of memory.",
+                ) from exc
         outcome.preprocess, outcome.inference, outcome.postprocess = durations
         return value
 
@@ -733,6 +798,11 @@ class StreamSession:
                 f"Stream '{self.definition.name}' cannot be sent to a worker process: {exc}",
                 hint="Define the function at module level; lambdas and closures do not pickle.",
             ) from exc
+
+
+def _import_target(target: Any) -> None:
+    """Unpickling the argument imported it. Linger, so that every worker gets one of these."""
+    time.sleep(0.02)
 
 
 def _process_entry(

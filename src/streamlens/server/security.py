@@ -65,6 +65,22 @@ class SecurityMiddleware:
             await redirect(scope, receive, send)
             return
 
+        limit = self._body_limit(scope["path"])
+        if (declared := headers.get("content-length", "0")).isdigit() and int(declared) > limit:
+            problem = (413, "payload_too_large", f"The request exceeds {limit} bytes.")
+            await _reject(scope, receive, send, *problem)
+            return
+        received = 0
+
+        async def bounded() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:  # no Content-Length: stop reading before the disk fills up
+                    return {"type": "http.disconnect"}
+            return message
+
         async def guarded(message: Message) -> None:
             if message["type"] == "http.response.start":
                 present = {k.lower() for k, _ in message["headers"]}
@@ -78,7 +94,7 @@ class SecurityMiddleware:
                 ]
             await send(message)
 
-        await self.app(scope, receive, guarded)
+        await self.app(scope, bounded, guarded)
 
     def _check(self, scope: Scope, headers: dict[str, str]) -> tuple[int, str, str] | None:
         host = headers.get("host", "")
@@ -99,9 +115,22 @@ class SecurityMiddleware:
         path = scope["path"].removeprefix(scope.get("root_path", ""))
         if scope["type"] == "http" and path == "/api/health":
             return None  # says only that the server is up; container health checks have no token
+        if (
+            self.config.allowed_origins
+            and scope["type"] == "http"
+            and scope["method"] == "OPTIONS"
+            and "access-control-request-method" in headers
+        ):
+            return None  # browsers send preflights without credentials; the CORS layer answers
         if self.config.auth_token is not None and not self._authenticated(scope, headers):
             return 401, "unauthorized", "A valid access token is required."
         return None
+
+    def _body_limit(self, path: str) -> int:
+        """Largest HTTP request body. WebSocket messages have their own limit."""
+        if path.endswith("/api/sessions/import") and not self.config.read_only:
+            return self.config.max_import_bytes + 64 * 1024  # room for the multipart envelope
+        return 1024 * 1024
 
     def _host_allowed(self, host: str) -> bool:
         allowed = self.config.allowed_hosts

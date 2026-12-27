@@ -118,6 +118,23 @@ def test_unpaired_dropped_and_failed_frames() -> None:
     assert report.verdict == "regression"
 
 
+def test_accuracy_counts_failures_as_wrong_and_ignores_drops() -> None:
+    def run(statuses: str) -> list[sl.Frame]:
+        frames = []
+        for seq, status in enumerate(statuses.split()):
+            one = frame(seq, [CAT] if status == "ok" else None, status=status)
+            one.record.label = "cat"
+            frames.append(one)
+        return frames
+
+    failed = diff_frames(run("ok ok ok ok"), run("ok error timeout ok"), kind="predictions")
+    assert (failed.baseline_accuracy, failed.candidate_accuracy) == (1.0, 0.5)
+    dropped = diff_frames(run("ok ok ok ok"), run("ok dropped dropped ok"), kind="predictions")
+    assert (dropped.baseline_accuracy, dropped.candidate_accuracy) == (1.0, 1.0)
+    assert dropped.verdict == "regression"  # because of the drops, and only because of them
+    assert dropped.reasons == ["dropped frames rose from 0 to 2"]
+
+
 def test_reported_divergences_are_bounded() -> None:
     report = diff_frames(
         [frame(i) for i in range(1500)], [frame(i, 2) for i in range(1500)], kind="json"

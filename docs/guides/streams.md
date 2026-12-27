@@ -126,8 +126,8 @@ def careful(frame):
 ```
 
 - `timeout`: an item that takes longer fails with status `timeout`. Python cannot stop a running
-  thread, so the next item waits until the old call returns. Use `executor="process"` for code
-  that may hang.
+  thread, so the next item waits until the old call returns. With `executor="process"` the worker
+  process is ended and replaced, which suits code that may hang.
 - `concurrency`: process several items of one session at once. Results stay in order.
 - `executor`: `"thread"` (default), `"inline"` for very fast functions, or `"process"` for pure
   Python code that needs a CPU core of its own. A process function must live in an importable

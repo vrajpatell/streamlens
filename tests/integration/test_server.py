@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import struct
 import time
@@ -11,6 +12,7 @@ from typing import Any
 import httpx
 import numpy as np
 import pytest
+from starlette.requests import ClientDisconnect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 import streamlens as sl
@@ -670,3 +672,120 @@ async def test_embedding_in_another_asgi_application() -> None:
     async with httpx.AsyncClient(transport=transport, base_url="http://any.example") as client:
         assert (await client.get("/lens/api/info")).json()["streams"][0]["name"] == "echo"
     app.close()
+
+
+# -- regressions found in review -----------------------------------------------------------
+
+
+async def test_half_open_connection_does_not_swallow_events(server: Any) -> None:
+    """After a network change the old socket looks alive to the server for a while."""
+    client = await Client.open(server.url, start("flood"))
+    ready = await client.next("ready")
+    await client.next("metrics")  # the server now waits for the next event on this socket
+    resumed = await Client.open(
+        server.url,
+        {"type": "resume", "session_id": ready.session_id, "token": ready.token,
+         "last_event_id": client.events[-1].event_id},
+    )  # fmt: skip
+    await resumed.next("ready")
+    await resumed.send({"type": "input", "seq": 0, "data": "50"})
+    await resumed.next("output")
+    ids = [e.event_id for e in resumed.events if e.event_id >= 0 and e.type != "ready"]
+    assert (
+        ids == list(range(ids[0], ids[0] + len(ids))) and ids[0] <= client.events[-1].event_id + 1
+    )
+    assert [e.index for e in resumed.of("chunk")] == list(range(50))
+
+
+async def test_client_that_vanishes_while_stopping_leaves_nothing_behind(
+    server: Any, api: httpx.Client
+) -> None:
+    message = start("flood", record={"name": "vanished"})
+    client = await Client.open(server.url, message, max_queue=1)
+    await client.next("ready")
+    await client.send({"type": "input", "seq": 0, "data": "200000"})
+    await client.next("chunk")
+    await client.send({"type": "stop"})
+    await asyncio.sleep(0.3)  # results no longer fit into the outbox
+    client.socket.transport.abort()
+
+    def recorded() -> str:
+        page = api.get("/api/sessions", params={"query": "vanished"}).json()
+        return page["sessions"][0]["status"] if page["total"] else ""
+
+    await wait_until(lambda: recorded() == "complete", timeout=15)
+    assert api.get("/api/live").json()["active"] == 0
+
+
+async def test_clients_cannot_loosen_limits_set_by_the_developer(server: Any) -> None:
+    async def config(stream: str, **options: Any) -> dict[str, Any]:
+        client = await Client.open(server.url, start(stream, options=options))
+        ready = await client.next("ready")
+        await client.finish()
+        return dict(ready.config)
+
+    assert (await config("fragile", timeout=60))["timeout"] == 0.1
+    assert (await config("fragile", timeout=None))["timeout"] == 0.1
+    assert (await config("fragile", timeout=0.05))["timeout"] == 0.05
+    assert (await config("echo", timeout=60))["timeout"] == 60
+
+
+def test_uploads_are_refused_before_they_fill_the_disk() -> None:
+    app = build_app()
+    config = ServerConfig.build(**CONFIG, max_import_bytes=2048)
+    with launch(app, config, block=False) as handle:  # type: ignore[union-attr]
+        url = f"{handle.url}/api/sessions/import"
+        big = b"x" * 10_000_000
+        with httpx.Client(trust_env=False, timeout=20) as client:
+            assert client.post(url, files={"file": ("a.slens", big)}).status_code == 413
+            assert client.post(url, files={"file": ("a.slens", b"no")}).status_code != 413
+
+
+async def test_uploads_without_a_length_are_cut_off() -> None:
+    from streamlens.server.app import create_app
+
+    read = 0
+    replies: list[Any] = []
+
+    async def receive() -> dict[str, Any]:
+        nonlocal read
+        read += 1
+        return {"type": "http.request", "body": b"x" * 65536, "more_body": read < 1000}
+
+    async def send(message: Any) -> None:
+        replies.append(message)
+
+    scope = {
+        "type": "http", "method": "POST", "path": "/api/sessions/import", "query_string": b"",
+        "headers": [(b"host", b"localhost"), (b"transfer-encoding", b"chunked"),
+                    (b"content-type", b"multipart/form-data; boundary=b")],
+        "http_version": "1.1", "scheme": "http", "client": None, "server": None, "root_path": "",
+    }  # fmt: skip
+    server = create_app(build_app(), ServerConfig.build(**CONFIG, max_import_bytes=2048))
+    with contextlib.suppress(ClientDisconnect):
+        await server(scope, receive, send)
+    assert read <= 3
+    assert not any(m.get("status", 500) < 400 for m in replies)
+
+
+def test_cross_origin_clients_work_together_with_a_token() -> None:
+    origin = "https://app.example"
+    config = ServerConfig.build(**CONFIG, auth_token="secret-token", allowed_origins=(origin,))
+    handle = launch(build_app(), config, block=False)
+    assert handle is not None
+    with handle, httpx.Client(base_url=handle.url, trust_env=False) as client:
+        ask = {"origin": origin, "access-control-request-method": "GET",
+               "access-control-request-headers": "authorization"}  # fmt: skip
+        preflight = client.options("/api/info", headers=ask)
+        assert preflight.status_code == 200
+        assert preflight.headers["access-control-allow-origin"] == origin
+        assert client.options("/api/info", headers={"origin": origin}).status_code == 401
+        assert client.get("/api/info", headers={"origin": origin}).status_code == 401
+        health = client.get("/api/health")
+        assert (health.status_code, health.json()) == (200, {"status": "ok"})
+        assert client.get("/api/health", headers={"host": "x"}).status_code == 421
+
+
+def test_no_page_loads_scripts_from_elsewhere(api: httpx.Client) -> None:
+    assert api.get("/api/docs").status_code == 404
+    assert "//" not in api.get("/").text.replace("http://www.w3.org", "")

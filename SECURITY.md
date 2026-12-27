@@ -18,9 +18,9 @@ credentials on the machine.
 
 | Threat | Protection | What remains |
 |---|---|---|
-| Another website contacts the local server through the browser | `Host` and `Origin` checks on state-changing requests and WebSockets; no CORS headers | Local programs running as the same or another user can connect to localhost. Set `auth_token` on shared machines |
+| Another website contacts the local server through the browser | `Host` and `Origin` checks on state-changing requests and WebSockets; CORS only for origins you list | Local programs running as the same or another user can connect to localhost. Set `auth_token` on shared machines |
 | Someone on the network connects | Binds to localhost. Other interfaces need `allow_public` and get a random token | The token grants full access to the application. Without TLS it can be read in transit |
-| Oversized or malformed input exhausts memory | Limits on message size, image pixels, audio, sessions, queues, and outboxes | A permitted user can keep all session slots and the CPU busy. There is no per-user rate limit |
+| Oversized or malformed input exhausts memory | Limits on message size, uploads, image pixels, sessions, queues, and outboxes | A permitted user can keep all session slots and the CPU busy. There is no per-user rate limit |
 | A malicious `.slens` file | Paths, entry count, sizes, compression ratio, and checksums are checked; JSON and media only, no pickle | Image and audio decoders (Pillow, PyAV) process its media. Keep them updated |
 | A malicious model or dataset | Safetensors only and no repository code by default; code needs opt-in and a full commit hash | A model can still give harmful or wrong outputs |
 | Stored script content (XSS) | React escapes text; a strict Content Security Policy; recorded data is never served as HTML or SVG | |

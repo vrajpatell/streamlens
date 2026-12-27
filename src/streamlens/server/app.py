@@ -74,7 +74,7 @@ def create_app(
         title=app.name,
         version=__version__,
         lifespan=lifespan,
-        docs_url="/api/docs",
+        docs_url=None,  # it would load scripts from a public server
         openapi_url="/api/openapi.json",
         redoc_url=None,
     )

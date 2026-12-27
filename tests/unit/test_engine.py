@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import os
 import random
+import subprocess
+import sys
 import threading
 import time
 import weakref
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -16,8 +20,9 @@ import streamlens as sl
 from streamlens.config import RuntimeConfig
 from streamlens.core.app import definition_of
 from streamlens.errors import ConfigurationError, SessionClosedError
+from streamlens.recording import Recorder
 from streamlens.replay.engine import MemoryRecorder
-from streamlens.runtime.engine import EventSink, ItemResult, StreamSession, WorkItem
+from streamlens.runtime.engine import EventSink, Executors, ItemResult, StreamSession, WorkItem
 
 
 def make(processor: Any, *, output: str = "json", **config: Any) -> tuple[Any, MemoryRecorder]:
@@ -134,6 +139,55 @@ def worker_pid(_: int) -> int:
     import os
 
     return os.getpid()
+
+
+def misbehave(value: str) -> str:
+    if value == "hang":
+        time.sleep(60)
+    if value == "crash":
+        os._exit(1)
+    return value
+
+
+async def test_hanging_and_crashing_processes_are_replaced() -> None:
+    started = time.monotonic()
+    sink = await feed(misbehave, ["a", "hang", "b", "crash", "c"], executor="process", timeout=1.0)
+    assert [f.status for f in sink.ordered()] == ["ok", "timeout", "ok", "error", "ok"]
+    assert sink.ordered()[3].error.code == "processor_crashed"
+    assert time.monotonic() - started < 20  # did not wait for the hanging call
+
+
+async def test_stopping_a_process_does_not_fail_other_sessions() -> None:
+    executors = Executors(max_processes=2)
+    recorders = [MemoryRecorder(), MemoryRecorder()]
+    config = RuntimeConfig.build(executor="process", timeout=1.0, backpressure="block")
+    definition = definition_of(misbehave, input="json", output="json")
+    sessions = [
+        StreamSession(definition, config=config, sinks=[sink], executors=executors)
+        for sink in recorders
+    ]
+    try:
+        async with sessions[0] as stuck, sessions[1] as healthy:
+            await stuck.submit("hang")
+            for index in range(300):
+                await healthy.submit(str(index))
+                await asyncio.sleep(0.005)
+    finally:
+        executors.shutdown()
+    assert [f.status for f in recorders[0].ordered()] == ["timeout"]
+    assert [f.output for f in recorders[1].ordered()] == [str(i) for i in range(300)]
+
+
+def test_script_without_main_guard_gets_a_useful_error(tmp_path: Path) -> None:
+    script = tmp_path / "script.py"
+    script.write_text(
+        "import streamlens as sl\n"
+        "def f(v): return v\n"
+        "result = sl.benchmark(f, [1], input='json', executor='process')\n"
+    )
+    done = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=60)
+    assert done.returncode != 0
+    assert "__name__ == '__main__'" in done.stderr
 
 
 async def test_process_executor_rejects_unsupported_processors() -> None:
@@ -532,3 +586,15 @@ async def test_seed_makes_random_processors_repeatable() -> None:
         for _ in range(2)
     ]
     assert runs[0] == runs[1]
+
+
+async def test_sinks_are_closed_when_a_later_one_cannot_start(store: sl.Store) -> None:
+    class Unavailable(EventSink):
+        async def on_start(self, session: StreamSession) -> None:
+            raise RuntimeError("no connection")
+
+    recorder = Recorder(store, "half-started")
+    session = StreamSession(definition_of(double, input="json"), sinks=[recorder, Unavailable()])
+    with pytest.raises(RuntimeError, match="no connection"):
+        await session.start()
+    assert store.resolve("half-started").status == "failed"

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from streamlens.config import ServerConfig
+from streamlens.config import RuntimeConfig, ServerConfig
 from streamlens.core.processor import StreamDefinition, describe_target
 from streamlens.core.types import AudioChunk
 from streamlens.errors import (
@@ -112,10 +112,10 @@ class Outbox:
                 return True
         return False
 
-    async def take(self) -> str | bytes | None:
-        """Next unsent event, or ``None`` once closed and empty."""
+    async def take(self, wanted: Callable[[], bool]) -> str | bytes | None:
+        """Next unsent event, or ``None`` once closed and empty or no longer ``wanted``."""
         async with self._condition:
-            while True:
+            while wanted():
                 entry = next((e for e in self._entries if not e.sent), None)
                 if entry is not None:
                     entry.sent = True
@@ -124,6 +124,7 @@ class Outbox:
                 if self.closed:
                     return None
                 await self._condition.wait()
+            return None
 
     async def rewind(self, last_event_id: int) -> None:
         """Mark everything after ``last_event_id`` as unsent and forget the rest."""
@@ -166,14 +167,14 @@ class LiveSession(EventSink):
         sinks: list[EventSink] = [self.metrics, *([recorder] if recorder else []), self]
         if hub.tracker_factory is not None:
             sinks.append(TrackerSink(hub.tracker_factory(), self.metrics))
-        options = {k: v for k, v in request.options.items() if k in REMOTE_OPTIONS}
         if unknown := set(request.options) - REMOTE_OPTIONS:
             raise ConfigurationError(
                 f"These options cannot be set by a client: {', '.join(sorted(unknown))}.",
                 hint=f"Allowed: {', '.join(sorted(REMOTE_OPTIONS))}.",
             )
-        config = hub.app.runtime_config(definition, **options)
-        if config.queue_size > max(MAX_REMOTE_QUEUE, hub.app.runtime_config(definition).queue_size):
+        base = hub.app.runtime_config(definition)
+        config = _tighten(base, hub.app.runtime_config(definition, **request.options))
+        if config.queue_size > max(MAX_REMOTE_QUEUE, base.queue_size):
             raise ConfigurationError(f"queue_size is limited to {MAX_REMOTE_QUEUE} for clients.")
         self.engine = StreamSession(
             definition,
@@ -488,15 +489,20 @@ class SessionHub:
         )
         return session
 
-    async def resume(self, session_id: str, token: str, last_event_id: int) -> LiveSession:
+    async def resume(
+        self, session_id: str, token: str, last_event_id: int
+    ) -> tuple[LiveSession, object]:
         session = self.sessions.get(session_id)
         if session is None or not hmac.compare_digest(session.token.encode(), token.encode()):
             raise SessionClosedError(
                 "The session can no longer be resumed.", hint="Start a new session."
             )
+        # First take over, then rewind: the old socket may still look alive and must not get
+        # another event.
+        connection = self.attach(session)
         await session.outbox.rewind(last_event_id)
         self.log.add("session.resumed", "Client reconnected", session_id=session_id)
-        return session
+        return session, connection
 
     def attach(self, session: LiveSession) -> object:
         """Make the caller the only connection of a session."""
@@ -511,6 +517,8 @@ class SessionHub:
         session.connection = None
         if session._ended:
             self.sessions.pop(session.id, None)
+            # end() may still wait for room in the outbox, which nobody empties any more.
+            await session.outbox.close(discard=True)
             return
         session.detached_at = detached = now()
         self.log.add(
@@ -536,6 +544,17 @@ class SessionHub:
             return_exceptions=True,
         )
         self.sessions.clear()
+
+
+def _tighten(base: RuntimeConfig, wanted: RuntimeConfig) -> RuntimeConfig:
+    """Clients may ask for stricter limits than the developer set, never for looser ones."""
+    limits = {}
+    for name in ("timeout", "max_fps"):
+        ours, theirs = getattr(base, name), getattr(wanted, name)
+        if ours is not None and (theirs is None or theirs > ours):
+            limits[name] = ours
+    sampling = max(base.sample_every, wanted.sample_every)
+    return wanted.model_copy(update={**limits, "sample_every": sampling})
 
 
 def stream_info(definition: StreamDefinition) -> StreamInfo:

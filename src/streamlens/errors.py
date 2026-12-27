@@ -74,6 +74,12 @@ class InferenceTimeoutError(StreamLensError):
     code = "inference_timeout"
 
 
+class ProcessorCrashedError(StreamLensError):
+    """The operating system ended a worker process, for example after a crash in native code."""
+
+    code = "processor_crashed"
+
+
 class ConsentRequiredError(StreamLensError):
     """Raw camera or microphone data would be stored without explicit consent."""
 

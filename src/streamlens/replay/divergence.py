@@ -330,6 +330,8 @@ def diff_frames(
     labelled = {"baseline": [0, 0], "candidate": [0, 0]}
 
     for first, second in _pair(baseline, candidate):
+        # Accuracy is compared on the same frames. Drops are reported on their own.
+        answered = all(frame is not None and frame.status != "dropped" for frame in (first, second))
         for frame, durations, side in (
             (first, times[0], "baseline"),
             (second, times[1], "candidate"),
@@ -338,7 +340,7 @@ def diff_frames(
                 continue
             if frame.status == "ok" and frame.timing is not None:
                 durations.append(frame.timing.processing_ms)
-            if frame.label is not None and kind == "predictions":
+            if frame.label is not None and kind == "predictions" and answered:
                 # As in compare(): a failed frame is a wrong answer.
                 top = _top(frame.output or []) if frame.status == "ok" else None
                 labelled[side][0] += int(top is not None and top["label"] == str(frame.label))

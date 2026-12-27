@@ -204,6 +204,8 @@ def _import(archive: zipfile.ZipFile, store: Store, name: str | None, limit: int
             "name": name or record.name,
             "kind": "import",
             "parent_id": None,
+            # Nothing writes to the copy, so it cannot be in progress.
+            "status": "interrupted" if record.status == "recording" else record.status,
             "frames": len(frames),
             "tags": [*record.tags, f"imported-from:{record.id}"],
         }
