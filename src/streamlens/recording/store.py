@@ -43,6 +43,8 @@ if TYPE_CHECKING:
     from streamlens.recording.session import Session
 
 DB_VERSION = 1
+#: How long to wait for another connection that is writing.
+BUSY_SECONDS = 30.0
 INLINE_LIMIT = 16 * 1024
 #: A session that stopped updating for this long while "recording" was interrupted.
 STALE_AFTER = 30.0
@@ -158,6 +160,27 @@ class FileBlobs:
         return freed
 
 
+def _is_busy(exc: sqlite3.Error) -> bool:
+    return getattr(exc, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_BUSY
+
+
+def _use_wal(db: sqlite3.Connection) -> None:
+    """Switch to write-ahead logging, which lets readers and writers work at the same time.
+
+    When several connections open a new store at once, SQLite refuses this switch immediately
+    instead of waiting for its busy timeout, so wait here.
+    """
+    deadline = time.monotonic() + BUSY_SECONDS
+    while True:
+        try:
+            db.execute("PRAGMA journal_mode = WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            if not _is_busy(exc) or time.monotonic() > deadline:
+                raise
+            time.sleep(0.005)
+
+
 class Store:
     """A directory of recorded sessions. Safe for concurrent readers and writers."""
 
@@ -203,11 +226,18 @@ class Store:
     def connect(self) -> sqlite3.Connection:
         """Open a new connection. The caller closes it; connections are never shared."""
         try:
-            db = sqlite3.connect(self.root / "streamlens.db", timeout=30, isolation_level=None)
-            db.execute("PRAGMA journal_mode = WAL")
+            db = sqlite3.connect(
+                self.root / "streamlens.db", timeout=BUSY_SECONDS, isolation_level=None
+            )
+            _use_wal(db)
             db.execute("PRAGMA synchronous = NORMAL")
             db.execute("PRAGMA foreign_keys = ON")
         except sqlite3.DatabaseError as exc:
+            if _is_busy(exc):
+                raise RecordingError(
+                    f"The session store at {self.root} is locked by another program.",
+                    hint="Close the program that keeps streamlens.db open, then try again.",
+                ) from exc
             raise CorruptSessionError(
                 f"Cannot open {self.root / 'streamlens.db'}: {exc}",
                 hint="Restore the file from a backup or move it aside to start a new store.",

@@ -142,3 +142,20 @@ def test_truncated_archive(bundle: Path, tmp_path: Path) -> None:
     damaged.write_bytes(data)
     with pytest.raises(BundleError):
         sl.import_bundle(damaged, store=tmp_path / "v")
+
+
+def test_a_bundle_made_while_recording_is_not_imported_as_running(
+    store: sl.Store, tmp_path: Path
+) -> None:
+    paths: list[Path] = []
+
+    def export_halfway(value: int) -> int:
+        if value == 2:
+            paths.append(sl.load_session("running", store=store).export(tmp_path))
+        return value
+
+    with sl.record("running", store=store) as recording:
+        session = recording.run(export_halfway, source=[0, 1, 2, 3], output="json")
+    assert session.record.status == "complete"
+    imported = sl.import_bundle(paths[0], store=tmp_path / "other")
+    assert imported.record.status == "interrupted"

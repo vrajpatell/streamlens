@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import sqlite3
+import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -463,3 +467,29 @@ def test_streamed_results_keep_chunks_and_first_output(store: sl.Store) -> None:
     assert (frame.output, frame.record.chunks) == ("a b c ", 3)
     assert frame.timing is not None and frame.timing.first_output_ms is not None
     assert session.metrics is not None and session.metrics.tokens_per_second is not None
+
+
+def test_many_connections_can_open_a_new_store_at_once(tmp_path: Path) -> None:
+    def first_use(root: Path, barrier: threading.Barrier) -> None:
+        store = sl.Store(root)
+        barrier.wait()
+        store.list_records()
+
+    with ThreadPoolExecutor(8) as pool:
+        for attempt in range(150):  # failed about once in 25 attempts
+            barrier = threading.Barrier(8)
+            tries = [pool.submit(first_use, tmp_path / str(attempt), barrier) for _ in range(8)]
+            for future in tries:
+                future.result()
+
+
+def test_locked_store_is_not_called_corrupt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("streamlens.recording.store.BUSY_SECONDS", 0.05)
+    with contextlib.closing(sqlite3.connect(tmp_path / "streamlens.db")) as other:
+        other.execute("BEGIN EXCLUSIVE")
+        with pytest.raises(RecordingError, match="locked by another program"):
+            sl.Store(tmp_path).list_records()
+        other.execute("ROLLBACK")
+    assert sl.Store(tmp_path).list_records() == ([], 0)

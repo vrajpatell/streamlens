@@ -46,7 +46,7 @@ export interface CompareRequest {
   confidence?: number | null;
 }
 
-/** Results of :func:`compare`. The first model is the baseline. */
+/** Results of `compare`. The first model is the baseline. */
 export interface ComparisonReport {
   created_at: string;
   baseline: string;
