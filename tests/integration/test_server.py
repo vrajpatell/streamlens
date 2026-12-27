@@ -13,6 +13,8 @@ import httpx
 import numpy as np
 import pytest
 from starlette.requests import ClientDisconnect
+from websockets.asyncio.server import ServerConnection
+from websockets.asyncio.server import serve as serve_websocket
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 import streamlens as sl
@@ -334,6 +336,24 @@ async def test_waiting_clients_stay_connected_by_answering_heartbeats(server: An
     await client.send({"type": "input", "seq": 0, "data": 1})
     assert (await client.next("output")).payload == 1
     await client.finish()
+
+
+async def test_the_test_client_reads_on_while_the_connection_closes() -> None:
+    """A ping must not hold up reading: a closing connection sends it only once all is read."""
+    beat = {"type": "heartbeat", "schema_version": "1.0", "session_id": "s", "stream_id": "s",
+            "server_ms": 0.0}  # fmt: skip
+
+    async def handler(socket: ServerConnection) -> None:
+        await socket.recv()
+        for index in range(20):
+            await socket.send(json.dumps({**beat, "event_id": index}))
+
+    async with serve_websocket(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        client = await Client.open(f"http://127.0.0.1:{port}", {}, max_queue=1)
+        await asyncio.sleep(0.1)  # everything has arrived, including the closing handshake
+        for index in range(20):
+            assert (await client.next(timeout=3)).event_id == index
 
 
 async def test_silent_clients_time_out_but_heartbeats_flow(server: Any) -> None:

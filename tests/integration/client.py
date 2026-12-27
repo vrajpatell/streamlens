@@ -21,6 +21,7 @@ class Client:
         #: Like a real client, answer heartbeats. Otherwise the server gives up on a client that
         #: only waits, e.g. for a recording to be finished on a slow disk.
         self.answers_heartbeats = True
+        self._ping: asyncio.Task[None] | None = None
 
     @classmethod
     async def open(cls, url: str, first: dict[str, Any], **options: Any) -> Client:
@@ -41,10 +42,15 @@ class Client:
                 self.events.append(event)
                 self.bodies[event.event_id] = body
                 if event.type == "heartbeat" and self.answers_heartbeats:
-                    with contextlib.suppress(ConnectionClosed):
-                        await self.send({"type": "ping", "id": 0, "client_ts": 0.0})
+                    self._ping = asyncio.create_task(self._answer(self._ping))
                 if not kinds or event.type in kinds:
                     return event
+
+    async def _answer(self, previous: asyncio.Task[None] | None) -> None:
+        """Runs as a task: a closing connection sends only once ``next`` has read everything."""
+        if previous is None or previous.done():
+            with contextlib.suppress(ConnectionClosed):
+                await self.send({"type": "ping", "id": 0, "client_ts": 0.0})
 
     async def send(self, message: dict[str, Any]) -> None:
         import json
