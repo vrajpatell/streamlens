@@ -1,0 +1,2 @@
+# After the first PyPI release: streamlens-ml[gradio]==0.1.0a1
+streamlens-ml[gradio] @ git+https://github.com/vrajpatell/streamlens.git

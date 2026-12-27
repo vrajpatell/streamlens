@@ -14,10 +14,10 @@ def classify(frame):
     return classify_shapes(frame)
 
 
-# from streamlens.integrations.transformers import image_classifier
+# from streamlens.integrations.transformers import load_pipeline
 #
 # sl.stream(
-#     image_classifier("google/mobilenet_v2_1.0_224"),
+#     load_pipeline("image-classification", "google/mobilenet_v2_1.0_224"),
 #     name="mobilenet", input="webcam", output="predictions",
 # )
 

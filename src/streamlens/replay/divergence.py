@@ -308,8 +308,15 @@ def diff_frames(
 ) -> RegressionReport:
     """Compare two runs and summarize where and how the candidate differs."""
     tol = tolerance or Tolerance()
-    if comparator is not None and len(inspect.signature(comparator).parameters) != 2:
-        raise ConfigurationError("A comparator takes two arguments: (baseline, candidate).")
+    if comparator is not None:
+        try:
+            inspect.signature(comparator).bind(None, None)
+        except TypeError:
+            raise ConfigurationError(
+                "A comparator must accept two arguments: (baseline, candidate)."
+            ) from None
+        except ValueError:
+            pass  # some C functions have no signature to check
     report = RegressionReport(
         baseline=baseline_name,
         candidate=candidate_name,

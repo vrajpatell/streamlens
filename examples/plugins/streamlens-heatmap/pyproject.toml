@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "streamlens-heatmap"
+version = "0.1.0"
+description = "Heat map renderer for StreamLens"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = ["streamlens-ml>=0.1.0a1"]
+
+[project.entry-points."streamlens.plugins"]
+heatmap = "streamlens_heatmap:plugin"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/streamlens_heatmap"]

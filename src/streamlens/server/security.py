@@ -96,6 +96,9 @@ class SecurityMiddleware:
                 "origin_not_allowed",
                 f"Origin '{origin}' is not allowed. Add it to allowed_origins.",
             )
+        path = scope["path"].removeprefix(scope.get("root_path", ""))
+        if scope["type"] == "http" and path == "/api/health":
+            return None  # says only that the server is up; container health checks have no token
         if self.config.auth_token is not None and not self._authenticated(scope, headers):
             return 401, "unauthorized", "A valid access token is required."
         return None

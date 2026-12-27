@@ -142,7 +142,7 @@ def create_router(hub: SessionHub, jobs: JobRunner) -> APIRouter:
 
     @router.get("/health")
     async def health() -> dict[str, str]:
-        return {"status": "ok", "version": __version__}
+        return {"status": "ok"}
 
     @router.get("/info")
     async def info() -> ServerInfo:

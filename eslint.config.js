@@ -35,6 +35,12 @@ export default ts.config(
     },
   },
   {
+    files: ["scripts/*.cjs"],
+    languageOptions: {
+      globals: { console: "readonly", process: "readonly", require: "readonly" },
+    },
+  },
+  {
     files: ["frontend/**/*.tsx"],
     ...a11y.flatConfigs.recommended,
   },

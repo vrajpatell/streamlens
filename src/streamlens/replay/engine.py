@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Callable, Iterator
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from streamlens.config import RuntimeConfig
@@ -113,6 +114,21 @@ class ReplayResult:
         from streamlens.evaluation.report import regression_text
 
         print(regression_text(self.report))
+
+    def save(self, path: str | Path) -> Path:
+        """Write the comparison as Markdown (``.md``) or JSON (``.json``)."""
+        from streamlens.evaluation.report import regression_markdown
+
+        target = Path(path)
+        if target.suffix not in (".md", ".json"):
+            raise ConfigurationError("Replay reports use a .md or .json path.")
+        text = (
+            regression_markdown(self.report)
+            if target.suffix == ".md"
+            else self.report.model_dump_json(indent=2)
+        )
+        target.write_text(text, encoding="utf-8")
+        return target
 
 
 def _definition(session: Session, model: Any, preprocess: Any) -> StreamDefinition:

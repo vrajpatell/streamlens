@@ -71,8 +71,8 @@ class RuntimeConfig(_Settings):
 class ServerConfig(_Settings):
     """Network-facing limits. Defaults are safe for a single developer on localhost."""
 
-    host: str = "127.0.0.1"
-    port: int = Field(7860, ge=0, le=65535)
+    host: str = Field("127.0.0.1", description="Interface to listen on.")
+    port: int = Field(7860, ge=0, le=65535, description="0 picks a free port.")
     allow_public: bool = Field(False, description="Permit binding to a non-loopback interface.")
     auth_token: str | None = Field(None, description="Token required on every request when set.")
     public_without_auth: bool = Field(
@@ -83,16 +83,18 @@ class ServerConfig(_Settings):
     read_only: bool = Field(
         False, description="Disable recording, replay, import, annotation, and deletion over HTTP."
     )
-    max_sessions: int = Field(8, ge=1, le=10_000)
-    max_payload_bytes: int = Field(8 * 1024 * 1024, ge=1024)
-    max_import_bytes: int = Field(1024 * 1024 * 1024, ge=1024)
-    max_image_pixels: int = Field(3840 * 2160, ge=1)
+    max_sessions: int = Field(8, ge=1, le=10_000, description="Live sessions at once.")
+    max_payload_bytes: int = Field(8 * 1024 * 1024, ge=1024, description="Size of one input.")
+    max_import_bytes: int = Field(
+        1024 * 1024 * 1024, ge=1024, description="Size of an uploaded bundle."
+    )
+    max_image_pixels: int = Field(3840 * 2160, ge=1, description="Pixels of one image.")
     outbox_size: int = Field(64, ge=2, description="Undelivered events kept per client.")
-    heartbeat_interval: float = Field(5.0, gt=0)
+    heartbeat_interval: float = Field(5.0, gt=0, description="Seconds between heartbeats.")
     idle_timeout: float = Field(30.0, gt=0, description="Close clients silent for this long.")
     reconnect_grace: float = Field(10.0, ge=0, description="Seconds a session survives its socket.")
-    metrics_interval: float = Field(0.5, gt=0)
-    demo_mode: bool = False
+    metrics_interval: float = Field(0.5, gt=0, description="Seconds between metrics events.")
+    demo_mode: bool = Field(False, description="Label the dashboard as a demo with sample data.")
 
 
 def home_dir() -> Path:

@@ -1,0 +1,25 @@
+name: RFC
+description: Propose a change to a public interface, the protocol, or the storage format
+title: "RFC: "
+labels: [rfc]
+body:
+  - type: textarea
+    id: motivation
+    attributes: { label: Motivation, description: Which problem does this solve, and for whom? }
+    validations: { required: true }
+  - type: textarea
+    id: design
+    attributes: { label: Design, description: Show the code a user would write. Describe errors and edge cases. }
+    validations: { required: true }
+  - type: textarea
+    id: compatibility
+    attributes: { label: Compatibility, description: What breaks? How do existing code, clients, and recordings keep working? }
+    validations: { required: true }
+  - type: textarea
+    id: security
+    attributes: { label: Security and privacy, description: New inputs, new network access, new stored data? }
+    validations: { required: true }
+  - type: textarea
+    id: alternatives
+    attributes: { label: Alternatives, description: What else did you consider, including doing nothing? }
+    validations: { required: true }

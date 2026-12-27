@@ -126,6 +126,12 @@ def test_reported_divergences_are_bounded() -> None:
 
 
 def test_comparator_contract() -> None:
+    def with_option(a: object, b: object, *, strict: bool = False) -> bool:
+        return True
+
+    diff_frames([frame(0)], [frame(0)], kind="json", comparator=with_option)
+    with pytest.raises(ConfigurationError, match="two arguments"):
+        diff_frames([frame(0)], [frame(0)], kind="json", comparator=lambda a: True)  # type: ignore[arg-type,misc]
     with pytest.raises(ConfigurationError, match="returned int"):
         diff_frames([frame(0)], [frame(0)], kind="json", comparator=lambda a, b: 7)  # type: ignore[arg-type,return-value]
     report = diff_frames([frame(0)], [frame(0)], kind="json", comparator=lambda a, b: "because")

@@ -1,0 +1,12 @@
+{
+  "name": "streamlens-client-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@streamlens/client": "file:../../packages/typescript-client"
+  }
+}

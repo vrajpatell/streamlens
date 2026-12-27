@@ -1,0 +1,17 @@
+*
+!package.json
+!package-lock.json
+!pyproject.toml
+!README.md
+!LICENSE
+!scripts
+!src
+!frontend
+!packages
+**/node_modules
+**/__pycache__
+**/dist
+**/*.tsbuildinfo
+src/streamlens/server/static
+frontend/e2e
+frontend/test

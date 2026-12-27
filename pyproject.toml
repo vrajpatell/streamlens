@@ -62,7 +62,7 @@ dev = [
   "twine>=6",
   "types-psutil",
 ]
-docs = ["mkdocs-material>=9.5", "mkdocstrings[python]>=0.26"]
+docs = ["mkdocs-material>=9.5", "mkdocstrings[python]>=0.26", "ruff>=0.6"]
 
 [tool.hatch.version]
 path = "src/streamlens/_version.py"
@@ -102,7 +102,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # The server under test runs in its own thread, so blocking HTTP calls cannot stall it.
 "tests/**" = ["S", "ASYNC110", "ASYNC212", "ASYNC230", "ASYNC240", "PT012"]
-"benchmarks/**" = ["S"]
+"benchmarks/**" = ["S", "ASYNC110", "ASYNC220"]
 "examples/**" = ["S"]
 "scripts/**" = ["S"]
 
