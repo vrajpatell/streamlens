@@ -80,6 +80,9 @@ class OnnxModel:
 def quantize(source: str | Path, destination: str | Path) -> Path:
     """Write a copy with 8-bit weights (dynamic quantization, no calibration data needed).
 
+    Weights use 7 of the 8 bits. The full range overflows on x86 processors without VNNI
+    instructions, so the same model would give different results on different machines.
+
     Smaller is not always faster, and accuracy can change: compare both with
     `compare` or `benchmark` on your own data.
     """
@@ -88,6 +91,9 @@ def quantize(source: str | Path, destination: str | Path) -> Path:
     if destination.resolve() == Path(source).resolve():
         raise ConfigurationError("Choose a different file for the quantized model.")
     quantization.quantize_dynamic(
-        str(source), str(destination), weight_type=quantization.QuantType.QInt8
+        str(source),
+        str(destination),
+        weight_type=quantization.QuantType.QInt8,
+        reduce_range=True,
     )
     return destination

@@ -1,0 +1,4 @@
+case,variant,samples,p50,p95,p99,min,max,std
+inference,"PyTorch, float32",200,20.6361,26.3232,28.0504,15.2808,28.5080,4.7010
+inference,"ONNX Runtime, float32",200,13.9674,20.9717,21.1489,12.8650,22.3690,3.4184
+inference,"ONNX Runtime, int8 weights",200,10.6082,12.5454,13.3079,9.2880,14.0556,1.1857

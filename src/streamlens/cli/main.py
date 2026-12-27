@@ -7,6 +7,7 @@ Exit codes: 0 success, 1 runtime error, 2 invalid usage, 3 regression or integri
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import runpy
@@ -40,6 +41,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if handler is None:
         parser.print_help()
         return EXIT_USAGE
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        # Escape what the terminal cannot show instead of failing, as stderr does.
+        sys.stdout.reconfigure(errors="backslashreplace")
     try:
         return handler(args)
     except KeyboardInterrupt:

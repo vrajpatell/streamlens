@@ -46,7 +46,7 @@ sequenceDiagram
 | `input` | One input. Media goes into the body, text and JSON into `data` |
 | `control` | `pause`, `resume`, or `cancel` the items in progress |
 | `stop` | End the session; `drain: false` discards waiting inputs |
-| `ping` | Measure the round trip and keep the connection alive |
+| `ping` | Measure the round trip and keep the connection alive. Send one for every `heartbeat` |
 
 ## Server events
 
@@ -75,6 +75,9 @@ about an input repeat its `seq`, `trace_id`, and `client_ts`.
 - **Reconnection.** A session survives a lost connection for `reconnect_grace` seconds. After
   `resume`, missed events are repeated from a bounded history. Clients must ignore an `event_id`
   they have seen.
+- **Liveness.** The server closes a connection with code 4408 after `idle_timeout` seconds without a
+  message. A client that only waits, for example after `stop`, must answer each `heartbeat` with a
+  `ping`.
 - **Clocks.** `client_ts` is returned untouched. Server times are milliseconds since the session
   start on a monotonic clock. The two are never combined.
 

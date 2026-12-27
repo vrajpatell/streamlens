@@ -6,6 +6,7 @@ import asyncio
 import importlib
 import re
 import secrets
+import sys
 import threading
 import time
 from collections.abc import Coroutine
@@ -35,6 +36,12 @@ def redact(text: str) -> str:
     for pattern in _SECRET_PATTERNS:
         text = pattern.sub(lambda m: (m.group(1) if m.lastindex else "") + "[redacted]", text)
     return text
+
+
+def echo(text: str) -> None:
+    """Print, escaping characters that the terminal's encoding lacks (common on Windows)."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(text.encode(encoding, "backslashreplace").decode(encoding))
 
 
 def new_id(prefix: str = "") -> str:

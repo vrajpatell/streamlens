@@ -17,7 +17,7 @@ from streamlens.recording.session import Frame, Session
 from streamlens.replay.divergence import Comparator, Tolerance, diff_frames
 from streamlens.runtime.engine import EventSink, Executors, ItemResult, StreamSession, WorkItem
 from streamlens.schemas.records import FrameRecord, MetricsSnapshot, RegressionReport
-from streamlens.utils import run_sync
+from streamlens.utils import echo, run_sync
 
 if TYPE_CHECKING:
     from streamlens.core.processor import StreamDefinition
@@ -113,7 +113,7 @@ class ReplayResult:
     def show(self) -> None:
         from streamlens.evaluation.report import regression_text
 
-        print(regression_text(self.report))
+        echo(regression_text(self.report))
 
     def save(self, path: str | Path) -> Path:
         """Write the comparison as Markdown (``.md``) or JSON (``.json``)."""
