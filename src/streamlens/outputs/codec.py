@@ -18,7 +18,7 @@ from numpy.typing import NDArray
 
 from streamlens.core.types import AudioChunk, as_image
 from streamlens.errors import PayloadError, PayloadTooLargeError
-from streamlens.outputs.normalize import to_jsonable
+from streamlens.outputs.normalize import to_jsonable as to_jsonable
 from streamlens.utils import require
 
 NPY = "application/x-npy+zlib"

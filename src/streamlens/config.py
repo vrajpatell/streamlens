@@ -75,6 +75,9 @@ class ServerConfig(_Settings):
     port: int = Field(7860, ge=0, le=65535)
     allow_public: bool = Field(False, description="Permit binding to a non-loopback interface.")
     auth_token: str | None = Field(None, description="Token required on every request when set.")
+    public_without_auth: bool = Field(
+        False, description="Do not generate a token for public servers. Use with read_only."
+    )
     allowed_origins: tuple[str, ...] = Field((), description="Extra browser origins to accept.")
     allowed_hosts: tuple[str, ...] = Field((), description="Extra Host header values to accept.")
     read_only: bool = Field(

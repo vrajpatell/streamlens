@@ -100,7 +100,8 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S", "ASYNC240", "ASYNC230"]
+# The server under test runs in its own thread, so blocking HTTP calls cannot stall it.
+"tests/**" = ["S", "ASYNC110", "ASYNC212", "ASYNC230", "ASYNC240", "PT012"]
 "benchmarks/**" = ["S"]
 "examples/**" = ["S"]
 "scripts/**" = ["S"]
