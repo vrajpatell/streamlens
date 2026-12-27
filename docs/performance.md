@@ -85,11 +85,16 @@ An image classifier with random weights, 224x224 pixels, 2 threads:
 
 | | Median | p95 | File |
 |---|---:|---:|---:|
-| PyTorch | 16.9 ms | 26.7 ms | 21.8 MiB |
-| ONNX Runtime | 14.1 ms | 21.4 ms | 21.8 MiB |
-| ONNX Runtime, 8-bit weights | 10.1 ms | 14.5 ms | 5.8 MiB |
+| PyTorch | 20.6 ms | 26.3 ms | 21.8 MiB |
+| ONNX Runtime | 14.0 ms | 21.0 ms | 21.8 MiB |
+| ONNX Runtime, 8-bit weights | 10.6 ms | 12.5 ms | 5.8 MiB |
 
-The 8-bit model chose the same class as PyTorch for 77.5% of the inputs. With random weights the
+These figures come from a
+[separate run](https://github.com/vrajpatell/streamlens/tree/main/benchmarks/results/2026-12-27-xeon-4core-int8),
+made after `quantize` changed to weights that give the same results on processors with and without
+VNNI instructions.
+
+The 8-bit model chose the same class as PyTorch for 75% of the 40 inputs. With random weights the
 classes are nearly tied, so this says little about a trained model. It does show why quantized
 models should be compared on your own data: `python examples/06_cpu_optimization_lab.py --model ...`.
 

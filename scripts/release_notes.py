@@ -18,13 +18,17 @@ def npm_version(version: str) -> str:
 
 def notes(tag: str) -> str:
     version = tag.removeprefix("v")
-    declared = re.search(r'"(.+)"', (ROOT / "src/streamlens/_version.py").read_text())
-    package = json.loads((ROOT / "packages/typescript-client/package.json").read_text())
+    declared = re.search(
+        r'"(.+)"', (ROOT / "src/streamlens/_version.py").read_text(encoding="utf-8")
+    )
+    package = json.loads(
+        (ROOT / "packages/typescript-client/package.json").read_text(encoding="utf-8")
+    )
     if declared is None or declared[1] != version:
         sys.exit(f"Tag {tag} does not match _version.py ({declared and declared[1]}).")
     if package["version"] != npm_version(version):
         sys.exit(f"The npm package has version {package['version']}, not {npm_version(version)}.")
-    changelog = (ROOT / "CHANGELOG.md").read_text()
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     section = re.search(
         rf"^## \[{re.escape(version)}\].*?\n(.*?)(?=^## \[|^\[|\Z)", changelog, re.M | re.S
     )

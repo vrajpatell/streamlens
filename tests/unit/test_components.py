@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import threading
 import time
 import wave
 from collections.abc import AsyncIterator, Iterator
@@ -361,16 +362,38 @@ def test_environment_contains_no_identifying_values(monkeypatch: pytest.MonkeyPa
     assert f"'{getpass.getuser()}'" not in text
 
 
-def test_resource_sampler_tracks_cpu_and_peak() -> None:
+def test_resource_sampler_measures_cpu_and_memory() -> None:
     with ResourceSampler(interval=0.005) as sampler:
         block = np.ones(20_000_000)
         while time.perf_counter() - sampler._wall < 0.1:
             block.sum()
-        del block
         usage = sampler.sample()
+        size = block.nbytes / 2**20
     assert usage.cpu_percent is not None and usage.cpu_percent > 20
-    assert usage.peak_memory_mb is not None and usage.memory_mb is not None
-    assert usage.peak_memory_mb >= usage.memory_mb + 50
+    assert usage.memory_mb is not None and usage.memory_mb > size
+
+
+def test_resource_sampler_remembers_a_peak_between_samples(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Simulated, because systems differ: macOS keeps freed memory resident for a while.
+    from streamlens.profiling import resources
+
+    memory = 100.0
+    seen = threading.Event()
+
+    def probe() -> float:
+        if memory == 900.0:
+            seen.set()
+        return memory
+
+    monkeypatch.setattr(resources, "current_memory_mb", probe)
+    with ResourceSampler(interval=0.001) as sampler:
+        memory = 900.0
+        assert seen.wait(5)
+        memory = 200.0
+        usage = sampler.sample()
+    assert (usage.memory_mb, usage.peak_memory_mb) == (200.0, 900.0)
 
 
 def test_memory_probe_works_without_psutil(monkeypatch: pytest.MonkeyPatch) -> None:

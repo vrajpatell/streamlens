@@ -26,7 +26,11 @@ LINK = re.compile(r"\]\((?!https?:|#|mailto:)([^)#\s]+)(?:#[^)]*)?\)")
 
 
 def blocks(page: Path, language: str) -> list[tuple[str, str]]:
-    return [(m[1] or "", m[3]) for m in BLOCK.finditer(page.read_text()) if m[2] == language]
+    return [
+        (m[1] or "", m[3])
+        for m in BLOCK.finditer(page.read_text(encoding="utf-8"))
+        if m[2] == language
+    ]
 
 
 def available(needs: str) -> bool:
@@ -86,10 +90,11 @@ def test_commands_and_links(page: Path) -> None:
                 words.pop(0)
             if words[:1] == ["streamlens"]:
                 parser.parse_args(words[1 : words.index("|") if "|" in words else None])
-    for target in LINK.findall(page.read_text()):
+    for target in LINK.findall(page.read_text(encoding="utf-8")):
         assert (page.parent / target).exists(), f"{name(page)} links to missing {target}"
     for path in re.findall(
-        r"github\.com/vrajpatell/streamlens/(?:blob|tree)/main/([^)#\s\"]+)", page.read_text()
+        r"github\.com/vrajpatell/streamlens/(?:blob|tree)/main/([^)#\s\"]+)",
+        page.read_text(encoding="utf-8"),
     ):
         assert (ROOT / path).exists(), f"{name(page)} links to missing {path}"
 
