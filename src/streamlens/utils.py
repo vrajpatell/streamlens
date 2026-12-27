@@ -66,6 +66,13 @@ def _loop_is_running() -> bool:
     return True
 
 
+def _run(coro: Coroutine[Any, Any, T]) -> T:
+    # asyncio.run() unsets the thread's current event loop when it returns, which breaks
+    # libraries that look it up later (Gradio 5 does). An explicit factory leaves it alone.
+    with asyncio.Runner(loop_factory=asyncio.new_event_loop) as runner:
+        return runner.run(coro)
+
+
 def run_sync(coro: Coroutine[Any, Any, T]) -> T:
     """Run ``coro`` to completion from synchronous code.
 
@@ -73,14 +80,14 @@ def run_sync(coro: Coroutine[Any, Any, T]) -> T:
     thread, so the synchronous API works everywhere without nesting event loops.
     """
     if not _loop_is_running():
-        return asyncio.run(coro)
+        return _run(coro)
 
     outcome: list[T] = []
     failure: list[BaseException] = []
 
     def target() -> None:
         try:
-            outcome.append(asyncio.run(coro))
+            outcome.append(_run(coro))
         except BaseException as exc:  # re-raised in the caller's thread
             failure.append(exc)
 

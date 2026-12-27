@@ -99,6 +99,8 @@ def normalize_output(kind: str, value: Any, *, sample_rate: int | None = None) -
     if kind == "audio":
         return as_audio(value, sample_rate)
     if kind == "text":
+        if isinstance(value, Mapping) and isinstance(value.get("text"), str):
+            return value["text"]  # speech recognition pipelines
         if not isinstance(value, str):
             raise PayloadError(
                 f"Expected text but got {type(value).__name__}.",

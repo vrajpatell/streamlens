@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -261,12 +260,17 @@ def _summarize_model(
     ok = [frame for frames in trials for frame in frames if frame.status == "ok"]
     total = sum(len(frames) for frames in trials)
     correct = labelled = 0
-    if kind == "predictions":
-        for frame in islice(trials[0], None):
-            if frame.label is not None and frame.status == "ok":
-                top = _top(frame.output or [])
-                labelled += 1
-                correct += int(top is not None and top["label"] == str(frame.label))
+    for frame in trials[0]:
+        if frame.label is None:
+            continue
+        # A failed frame is a wrong answer; leaving it out would flatter an unstable model.
+        if kind == "predictions":
+            top = _top(frame.output or []) if frame.status == "ok" else None
+            labelled += 1
+            correct += int(top is not None and top["label"] == str(frame.label))
+        elif kind == "json" and (frame.status != "ok" or isinstance(frame.output, (str, int))):
+            labelled += 1
+            correct += int(frame.status == "ok" and frame.output == frame.label)
     return ModelResult(
         name=name,
         frames=total,

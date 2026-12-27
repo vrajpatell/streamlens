@@ -331,8 +331,9 @@ def diff_frames(
                 continue
             if frame.status == "ok" and frame.timing is not None:
                 durations.append(frame.timing.processing_ms)
-            if frame.label is not None and kind == "predictions" and frame.status == "ok":
-                top = _top(frame.output or [])
+            if frame.label is not None and kind == "predictions":
+                # As in compare(): a failed frame is a wrong answer.
+                top = _top(frame.output or []) if frame.status == "ok" else None
                 labelled[side][0] += int(top is not None and top["label"] == str(frame.label))
                 labelled[side][1] += 1
         report.baseline_dropped += int(first is not None and first.status == "dropped")

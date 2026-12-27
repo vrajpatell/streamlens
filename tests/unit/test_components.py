@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import time
 import wave
@@ -16,7 +17,8 @@ import pytest
 import streamlens as sl
 from streamlens import plugins as plugin_module
 from streamlens.config import RuntimeConfig, ServerConfig, from_env, load_file, resolve_server
-from streamlens.core.types import as_audio, as_image
+from streamlens.core.processor import describe_target
+from streamlens.core.types import AudioChunk, as_audio, as_image
 from streamlens.errors import (
     ConfigurationError,
     MissingDependencyError,
@@ -31,7 +33,7 @@ from streamlens.outputs.normalize import normalize_output, normalize_predictions
 from streamlens.plugins import Plugin, PluginRegistry
 from streamlens.profiling import MetricsCollector, ResourceSampler, capture_environment
 from streamlens.tracking import TrackerSink, flatten_metrics, resolve_tracker
-from streamlens.utils import redact, require
+from streamlens.utils import redact, require, run_sync
 
 
 async def collect(source: Any) -> list[sl.InputItem]:
@@ -602,3 +604,65 @@ def test_benchmark_reports_measured_values(tmp_path: Path) -> None:
         result.save(tmp_path / "b.csv")
     with pytest.raises(ConfigurationError, match="must be positive"):
         sl.benchmark(sleepy, inputs=0)
+
+
+def test_run_sync_leaves_the_current_event_loop_alone() -> None:
+    async def nothing() -> int:
+        return 1
+
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        assert run_sync(nothing()) == 1
+        assert asyncio.get_event_loop() is loop
+    finally:
+        asyncio.set_event_loop(None)
+        loop.close()
+
+
+def test_builtin_methods_can_be_described() -> None:
+    assert describe_target(str.upper)["type"] == "builtins.str.upper"
+
+
+@pytest.mark.parametrize(
+    ("source", "target"), [(48_000, 16_000), (16_000, 24_000), (44_100, 16_000)]
+)
+def test_resampling_preserves_tones_and_removes_aliases(source: int, target: int) -> None:
+    t = np.arange(source) / source
+    tone = AudioChunk(np.sin(2 * np.pi * 440 * t).astype(np.float32), source)
+    result = tone.resample(target)
+    assert (len(result.samples), result.sample_rate) == (target, target)
+    expected = np.sin(2 * np.pi * 440 * np.arange(target) / target)
+    middle = slice(200, -200)
+    np.testing.assert_allclose(result.samples[middle], expected[middle], atol=0.02)
+    if target < source:
+        above = AudioChunk(np.sin(2 * np.pi * target * 0.7 * t).astype(np.float32), source)
+        assert np.abs(above.resample(target).samples[middle]).max() < 0.01
+
+
+def test_resampling_keeps_channels() -> None:
+    chunk = AudioChunk(np.stack([np.ones(800), -np.ones(800)], 1).astype(np.float32), 16_000)
+    result = chunk.resample(8_000)
+    assert result.samples.shape == (400, 2)
+    np.testing.assert_allclose(result.samples[100:-100], [[1, -1]] * 200, atol=0.01)
+    np.testing.assert_array_equal(chunk.mono().samples, np.zeros(800))
+
+
+def test_audio_files_from_memory() -> None:
+    from streamlens.inputs.files import AudioFile
+    from streamlens.outputs.codec import encode_wav
+
+    chunk = AudioChunk(np.linspace(-0.5, 0.5, 100, dtype=np.float32), 8_000)
+    [item] = AudioFile(encode_wav(chunk)).items()
+    np.testing.assert_allclose(item.value.samples, chunk.samples, atol=1e-4)
+
+
+def test_failed_frames_count_against_accuracy() -> None:
+    def fragile(value: int) -> str:
+        if value == 1:
+            raise ValueError("no")
+        return "yes"
+
+    data = [{"input": i, "label": "yes"} for i in range(4)]
+    result = sl.compare({"fragile": fragile}, data, trials=1).models["fragile"]
+    assert (result.accuracy, result.labelled, result.errors) == (0.75, 4, 1)

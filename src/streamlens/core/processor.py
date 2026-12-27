@@ -144,6 +144,10 @@ class BoundProcessor:
         setup = getattr(self._instance, "setup", None)
         if callable(setup):
             setup()
+        if _is_pipeline(target):
+            from streamlens.integrations.transformers import PipelineAdapter
+
+            target = PipelineAdapter(target)
         self._call = resolve_callable(target)
         self.style = call_style(self._call)
         self._inspect_parameters()
@@ -273,12 +277,9 @@ def describe_target(target: Any, revision: str | None = None) -> dict[str, Any]:
         return {**explicit, **({"revision": revision} if revision else {})}
     info: dict[str, Any] = {"name": target_name(target), "type": _qualified_name(target)}
     if _is_pipeline(target):
-        config = target.model.config
-        info["name"] = getattr(config, "_name_or_path", None) or info["name"]
-        info["task"] = getattr(target, "task", None)
-        commit = getattr(config, "_commit_hash", None)
-        if commit:
-            info["revision"] = commit
+        from streamlens.integrations.transformers import describe_pipeline
+
+        info = describe_pipeline(target)
     else:
         source = _source_hash(target)
         if source:
@@ -297,7 +298,8 @@ def target_name(target: Any) -> str:
 
 def _qualified_name(target: Any) -> str:
     cls_or_fn = target if hasattr(target, "__qualname__") else type(target)
-    return f"{cls_or_fn.__module__}.{cls_or_fn.__qualname__}"
+    # Built-in methods such as str.upper have no __module__.
+    return f"{getattr(cls_or_fn, '__module__', None) or 'builtins'}.{cls_or_fn.__qualname__}"
 
 
 def _source_hash(target: Any) -> str | None:

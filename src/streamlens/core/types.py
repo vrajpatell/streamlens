@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import enum
+import math
 import typing
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
@@ -44,6 +45,38 @@ class AudioChunk:
     def duration(self) -> float:
         """Length in seconds."""
         return len(self.samples) / self.sample_rate
+
+    def mono(self) -> AudioChunk:
+        """Average all channels into one."""
+        if self.samples.ndim == 1:
+            return self
+        return AudioChunk(self.samples.mean(axis=1, dtype=np.float32), self.sample_rate)
+
+    def resample(self, sample_rate: int) -> AudioChunk:
+        """Change the sampling rate with a windowed-sinc filter.
+
+        The ends are treated as silence, so resample a whole segment rather than small pieces.
+        """
+        if sample_rate <= 0:
+            raise PayloadError("The sampling rate must be positive.")
+        if sample_rate == self.sample_rate or len(self.samples) == 0:
+            return AudioChunk(self.samples, sample_rate)
+        samples = self.samples if self.samples.ndim == 2 else self.samples[:, None]
+        ratio = sample_rate / self.sample_rate
+        cutoff = min(1.0, ratio) * 0.95  # leaves room for the filter's transition band
+        half = math.ceil(24 / cutoff)
+        padded = np.pad(samples, ((half, half), (0, 0)))
+        offsets = np.arange(-half + 1, half + 1)
+        result = np.empty((round(len(samples) * ratio), samples.shape[1]), np.float32)
+        for start in range(0, len(result), 8192):  # bounds memory for long recordings
+            position = np.arange(start, min(start + 8192, len(result))) / ratio
+            base = np.floor(position).astype(np.int64)
+            distance = offsets[None, :] - (position - base)[:, None]
+            window = np.cos(np.pi * distance / (2 * half)) ** 2
+            kernel = (cutoff * np.sinc(cutoff * distance) * window).astype(np.float32)
+            gathered = padded[base[:, None] + offsets[None, :] + half]
+            result[start : start + len(base)] = np.einsum("nk,nkc->nc", kernel, gathered)
+        return AudioChunk(result if self.samples.ndim == 2 else result[:, 0], sample_rate)
 
 
 @dataclass(frozen=True, slots=True)

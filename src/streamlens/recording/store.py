@@ -482,6 +482,14 @@ class Store:
             remaining -= len(rows)
             cursor = rows[-1][0] + 1
 
+    def last_seq(self, session_id: str) -> int:
+        """The highest frame number of a session, or -1 when it has no frames."""
+        with self._db() as db:
+            row = db.execute(
+                "SELECT MAX(seq) FROM frames WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        return -1 if row[0] is None else int(row[0])
+
     def annotations(self, session_id: str) -> list[Annotation]:
         with self._db() as db:
             rows = db.execute(

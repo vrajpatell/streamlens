@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import wave
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -43,15 +45,20 @@ class AudioFile:
 
     kind = "audio"
 
-    def __init__(self, path: str | Path, *, chunk_seconds: float = 0.5) -> None:
+    def __init__(self, path: str | Path | bytes, *, chunk_seconds: float = 0.5) -> None:
         if chunk_seconds <= 0:
             raise ConfigurationError("chunk_seconds must be positive.")
-        self.path = Path(path)
+        self._data = path if isinstance(path, bytes) else None
+        self.path = Path("<bytes>") if isinstance(path, bytes) else Path(path)
         self.chunk_seconds = chunk_seconds
         self.description = f"file:{self.path.name}"
 
+    def _open(self) -> Any:
+        return str(self.path) if self._data is None else io.BytesIO(self._data)
+
     def items(self) -> Iterator[InputItem]:
-        reader = self._wav if self.path.suffix.lower() == ".wav" else self._decoded
+        is_wav = self._data[:4] == b"RIFF" if self._data else self.path.suffix.lower() == ".wav"
+        reader = self._wav if is_wav else self._decoded
         position = 0.0
         for chunk in reader():
             yield InputItem(chunk, timestamp=position)
@@ -59,7 +66,7 @@ class AudioFile:
 
     def _wav(self) -> Iterator[AudioChunk]:
         try:
-            handle = wave.open(str(self.path), "rb")  # noqa: SIM115 - closed below
+            handle = wave.open(self._open(), "rb")  # noqa: SIM115 - closed below
         except (wave.Error, EOFError):
             yield from self._decoded()  # float or compressed WAV: let FFmpeg try
             return
@@ -77,13 +84,13 @@ class AudioFile:
     def _decoded(self) -> Iterator[AudioChunk]:
         av = require("av", extra="audio", feature=f"Reading {self.path.suffix} files")
         try:
-            container = av.open(str(self.path))
+            container = av.open(self._open())
         except (OSError, ValueError) as exc:
             raise PayloadError(f"Cannot open {self.path.name} as audio: {exc}") from exc
         with container:
             if not container.streams.audio:
                 raise PayloadError(f"{self.path.name} has no audio track.")
-            rate = container.streams.audio[0].rate
+            rate = container.streams.audio[0].codec_context.sample_rate
             size = max(1, int(rate * self.chunk_seconds))
             resampler = av.AudioResampler(format="flt", layout="mono", rate=rate)
             pending = np.zeros(0, np.float32)
