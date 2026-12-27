@@ -174,3 +174,13 @@ def test_dropped_requests_do_not_hang(app: sl.App) -> None:
 def test_empty_application() -> None:
     with pytest.raises(ConfigurationError, match="no streams"):
         panels.create_blocks(sl.App())
+
+
+def test_comparison_offers_only_streams_that_fit_the_session(app: sl.App) -> None:
+    seed_demo_sessions(app)
+    with gr.Blocks(analytics_enabled=False) as blocks:
+        panels.comparison_panel(app)
+    boxes = {b.label: b for b in blocks.blocks.values() if isinstance(b, gr.Dropdown)}
+    names = ["shapes-baseline", "shapes-candidate"]
+    assert [value for _, value in boxes["Baseline"].choices] == names
+    assert [boxes["Baseline"].value, boxes["Candidate"].value] == names

@@ -247,27 +247,47 @@ def session_viewer(app: App) -> None:
 def comparison_panel(app: App) -> None:
     """Replay a recorded session through two streams and compare them."""
     gr = _gradio()
-    names = list(app.streams)
+    sessions = [s for s in app.store.sessions(limit=100) if s.record.inputs_recorded]
+    available = [(s.name, s.id) for s in sessions]
+    originals = [s.id for s in sessions if s.record.kind != "replay"]
+    chosen = originals[0] if originals else None
 
-    def choices() -> list[tuple[str, str]]:
-        return [(s.name, s.id) for s in app.store.sessions(limit=100) if s.record.inputs_recorded]
+    def fitting(session_id: str | None) -> list[str]:
+        """Streams that accept the recorded inputs, the recorded one first."""
+        if not session_id:
+            return list(app.streams)
+        record = _load(app, session_id).record
+        kind = PAYLOAD_OF_INPUT[record.input_kind]
+        names = [
+            name
+            for name, definition in app.streams.items()
+            if definition.payload_kind == kind and definition.output == record.output_kind
+        ]
+        return sorted(names, key=lambda name: name != record.stream)
 
-    available = choices()
+    def selection(names: list[str], position: int) -> dict[str, Any]:
+        return {"choices": names, "value": names[position] if len(names) > position else None}
+
+    names = fitting(chosen)
     with gr.Row():
-        picker = gr.Dropdown(
-            available, value=available[0][1] if available else None, label="Recorded inputs"
-        )
-        baseline = gr.Dropdown(names, value=names[0] if names else None, label="Baseline")
-        candidate = gr.Dropdown(names, value=names[-1] if names else None, label="Candidate")
+        picker = gr.Dropdown(available, value=chosen, label="Recorded inputs")
+        baseline = gr.Dropdown(**selection(names, 0), label="Baseline")
+        candidate = gr.Dropdown(**selection(names, 1), label="Candidate")
+
+    def update(session_id: str | None) -> tuple[Any, Any]:
+        names = fitting(session_id)
+        return gr.update(**selection(names, 0)), gr.update(**selection(names, 1))
+
+    picker.change(update, picker, [baseline, candidate])
     button = gr.Button("Compare", variant="primary")
     report = gr.Markdown()
 
-    async def compare(session_id: str | None, first: str, second: str) -> str:
+    async def compare(session_id: str | None, first: str | None, second: str | None) -> str:
         from streamlens.evaluation.compare import acompare
 
         if not session_id:
             raise gr.Error("Record a session first, or choose one.")
-        if first == second:
+        if first is None or second is None or first == second:
             raise gr.Error("Choose two different streams.")
         try:
             result = await acompare(
