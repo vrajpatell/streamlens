@@ -1,0 +1,26 @@
+{
+  "name": "streamlens-workspace",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.19" },
+  "workspaces": ["packages/typescript-client", "frontend"],
+  "scripts": {
+    "build": "npm run build -w @streamlens/client && npm run build -w frontend",
+    "lint": "eslint . --max-warnings 0 && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "npm run build -w @streamlens/client && npm run typecheck -w @streamlens/client && npm run typecheck -w frontend",
+    "test": "npm test -w @streamlens/client && npm test -w frontend",
+    "e2e": "npm run e2e -w frontend --"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "eslint": "^9.17.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.2",
+    "vitest": "^3.0.0"
+  },
+  "prettier": { "printWidth": 100 }
+}
