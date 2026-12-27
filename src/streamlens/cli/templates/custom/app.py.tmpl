@@ -1,0 +1,21 @@
+"""A custom stateful processor."""
+
+import streamlens as sl
+
+
+@sl.stream(name="motion", input="webcam", output="json")
+class MotionDetector:
+    """Measure how much each frame differs from the previous one."""
+
+    def setup(self):
+        self.previous = None
+
+    def process(self, frame):
+        gray = frame.mean(axis=2)
+        change = 0.0 if self.previous is None else float(abs(gray - self.previous).mean())
+        self.previous = gray
+        return {"motion": round(change, 3)}
+
+
+if __name__ == "__main__":
+    sl.launch()
