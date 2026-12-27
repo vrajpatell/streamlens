@@ -554,7 +554,7 @@ def _compare(args: argparse.Namespace) -> int:
 
 
 def _benchmark(args: argparse.Namespace) -> int:
-    from streamlens.profiling import benchmark
+    from streamlens.profiling.benchmark import benchmark, save_history
 
     app = load_app(args.app)
     result = benchmark(
@@ -566,6 +566,7 @@ def _benchmark(args: argparse.Namespace) -> int:
     )
     data = result.model_dump(mode="json")
     _write_report(args, data, result.to_markdown)
+    save_history(result, app.store.root)
     _emit(args, data, result.to_text)
     return EXIT_ERROR if result.errors else EXIT_OK
 

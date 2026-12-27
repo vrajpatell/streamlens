@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
 import statistics
 from collections.abc import Callable
 from pathlib import Path
@@ -18,6 +20,8 @@ from streamlens.utils import run_sync, utc_now
 
 if TYPE_CHECKING:
     from streamlens.core.types import InputItem
+
+logger = logging.getLogger(__name__)
 
 
 class BenchmarkResult(BaseModel):
@@ -102,6 +106,28 @@ class BenchmarkResult(BaseModel):
             encoding="utf-8",
         )
         return target
+
+
+def save_history(result: BenchmarkResult, root: Path) -> Path:
+    """Keep ``result`` with the session store so the dashboard and MCP server can show it."""
+    directory = root / "benchmarks"
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stamp = re.sub(r"[^0-9]", "", result.created_at)[:20]
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "-", result.name).strip("-.") or "benchmark"
+    return result.save(directory / f"{stamp}-{name[:80]}.json")
+
+
+def load_history(root: Path, *, limit: int = 100) -> list[BenchmarkResult]:
+    """Saved results, newest first. Unreadable files are skipped."""
+    results: list[BenchmarkResult] = []
+    for path in sorted((root / "benchmarks").glob("*.json"), reverse=True):
+        if len(results) >= limit:
+            break
+        try:
+            results.append(BenchmarkResult.model_validate_json(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            logger.warning("Ignoring unreadable benchmark result %s", path.name)
+    return results
 
 
 def benchmark(processor: Any, source: Any = "synthetic", **options: Any) -> BenchmarkResult:

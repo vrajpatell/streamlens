@@ -23,6 +23,7 @@ from streamlens.errors import (
     SessionNotFoundError,
 )
 from streamlens.outputs import codec
+from streamlens.profiling.benchmark import BenchmarkResult, load_history
 from streamlens.profiling.environment import capture_environment
 from streamlens.profiling.resources import ResourceSampler
 from streamlens.recording import Session, import_bundle, load_session
@@ -180,6 +181,11 @@ def create_router(hub: SessionHub, jobs: JobRunner) -> APIRouter:
         limit: Annotated[int, Query(ge=1, le=2000)] = 500,
     ) -> list[LogEntry]:
         return hub.log.query(after=after, level=level, session_id=session_id, limit=limit)
+
+    @router.get("/benchmarks")
+    def benchmarks(limit: Annotated[int, Query(ge=1, le=500)] = 100) -> list[BenchmarkResult]:
+        """Results saved by ``streamlens benchmark``, newest first."""
+        return load_history(hub.app.store.root, limit=limit)
 
     # -- recorded sessions ---------------------------------------------------------------
 
