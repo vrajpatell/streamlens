@@ -219,7 +219,17 @@ jobs:
     if: always()
     needs: [python-quality, frontend, tests, e2e, integrations, package, extras, docs, benchmark-smoke, docker]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { actions: read, contents: read }
     steps:
-      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
-        run: exit 1
-      - run: echo "All jobs passed"
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Every job succeeded
+        # Not needs.*.result: it hides real failures in a matrix in which another job never got a
+        # runner. The jobs themselves are listed correctly.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100
+        run: |
+          gh api "$JOBS" > jobs.json
+          python3 scripts/ci_gate.py jobs.json
