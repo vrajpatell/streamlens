@@ -323,7 +323,7 @@ class StreamSession:
         """Offer one input. Returns ``True`` if it was queued.
 
         ``False`` means it was sampled out, a duplicate, late, or rejected by ``drop_newest``;
-        :attr:`counters` says which.
+        `counters` says which.
         """
         async with self._submit_lock:  # keeps recorded order identical to queue order
             self._raise_if_unusable()

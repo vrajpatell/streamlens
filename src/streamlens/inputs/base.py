@@ -18,7 +18,7 @@ AUDIO_SUFFIXES = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus"}
 
 @runtime_checkable
 class InputSource(Protocol):
-    """Anything that yields :class:`InputItem` objects.
+    """Anything that yields `InputItem` objects.
 
     ``items`` may return a regular or an async iterator. Regular iterators are advanced on a
     worker thread, so decoding does not block the event loop.

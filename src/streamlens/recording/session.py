@@ -198,7 +198,7 @@ class Session:
     # -- debugging -----------------------------------------------------------------------
 
     def replay(self, model: Any, **options: Any) -> ReplayResult:
-        """Run the recorded inputs through ``model``. See :func:`streamlens.replay.areplay`."""
+        """Run the recorded inputs through ``model``. See `replay.areplay`."""
         from streamlens.replay import areplay
         from streamlens.utils import run_sync
 

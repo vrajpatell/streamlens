@@ -134,7 +134,7 @@ def benchmark(processor: Any, source: Any = "synthetic", **options: Any) -> Benc
     """Measure ``processor`` on ``source`` with warmup and repeated trials.
 
     Options: ``inputs`` (default 200), ``warmup`` (20), ``trials`` (3), ``name``, ``input``, and
-    any :class:`~streamlens.RuntimeConfig` field.
+    any `RuntimeConfig` field.
     """
     return run_sync(abenchmark(processor, source, **options))
 

@@ -9,7 +9,7 @@ from streamlens.core.types import InputItem
 class IterableSource:
     """Wrap a Python iterable or async iterable.
 
-    Elements may be plain values or :class:`InputItem` objects. ``fps`` adds timestamps for
+    Elements may be plain values or `InputItem` objects. ``fps`` adds timestamps for
     sources that have none.
     """
 

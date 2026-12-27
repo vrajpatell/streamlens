@@ -299,7 +299,7 @@ def _payload_kind(value: Any) -> str:
 
 
 class RecordingSession:
-    """Context manager that records one run. Created by :func:`record`."""
+    """Context manager that records one run. Created by `record`."""
 
     def __init__(
         self,
@@ -474,6 +474,6 @@ def record(name: str, **options: Any) -> RecordingSession:
             session.run(predict, source="video.mp4")
 
     Options: ``store``, ``record_inputs``, ``consent``, ``tags``, ``config``, and any
-    :class:`~streamlens.RuntimeConfig` field. Names may repeat; each run gets its own id.
+    `RuntimeConfig` field. Names may repeat; each run gets its own id.
     """
     return RecordingSession(name, **options)

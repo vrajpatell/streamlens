@@ -30,9 +30,11 @@ classifier version starts to fail at frame 120.
 ```python
 import streamlens as sl
 
+
 @sl.stream(input="webcam", output="json")
 def brightness(frame):
     return {"mean": float(frame.mean())}
+
 
 sl.launch()
 ```

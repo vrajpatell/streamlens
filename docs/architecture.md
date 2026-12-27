@@ -28,17 +28,21 @@ replayed frame therefore takes the code path of a live one.
 
 ## Modules
 
-| Module | Responsibility | May import |
-|---|---|---|
-| `schemas` | Pydantic models of records and protocol | nothing else in the package |
-| `core` | `App`, stream definitions, types, processor adapters | `schemas`, `config` |
-| `runtime` | Queue, engine, cancellation, timeouts, executors | `core` |
-| `inputs`, `outputs` | Sources; codecs and renderers | `core` |
-| `profiling` | Metrics, benchmark | `runtime` |
-| `recording` | Store, recorder, sessions, bundles | `runtime`, `outputs` |
-| `replay`, `evaluation` | Replay, divergence, comparison, reports | `recording`, `profiling` |
-| `server` | HTTP, WebSocket, security, dashboard files | all above |
-| `integrations`, `mcp`, `tracking`, `cli` | Edges; optional packages | all above |
+| Module | Responsibility |
+|---|---|
+| `schemas` | Pydantic models of records and protocol |
+| `core` | `App`, stream definitions, types, processor adapters |
+| `runtime` | Queue, engine, cancellation, timeouts, executors |
+| `inputs`, `outputs` | Sources; codecs and renderers |
+| `profiling` | Metrics, benchmark |
+| `recording` | Store, recorder, sessions, bundles |
+| `replay`, `evaluation` | Replay, divergence, comparison, reports |
+| `server` | HTTP, WebSocket, security, dashboard files |
+| `integrations`, `mcp`, `tracking`, `cli` | Edges; optional packages |
+
+`schemas` depends on no other module. The server, the integrations, the MCP server, and the command
+line sit at the edge: other modules load them only inside the function that needs them, such as
+`App.launch`.
 
 `import streamlens` loads only the standard library, NumPy, and Pydantic. Optional packages are
 imported when a feature needs them. A test enforces this.

@@ -1,7 +1,7 @@
 """Normalize user callables into one execution contract.
 
 Functions, async functions, generators, async generators, callable objects, and stateful
-processor classes all end up as a :class:`BoundProcessor`: something with a known execution
+processor classes all end up as a `BoundProcessor`: something with a known execution
 style that belongs to exactly one session.
 """
 

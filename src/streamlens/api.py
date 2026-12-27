@@ -16,7 +16,7 @@ def stream(
     output: OutputKind = "json",
     **options: Any,
 ) -> Any:
-    """Register a processor on the current application. See :meth:`streamlens.App.stream`::
+    """Register a processor on the current application. See `App.stream`::
 
     @sl.stream(input="webcam", output="image")
     def process(frame):
@@ -26,5 +26,5 @@ def stream(
 
 
 def launch(**options: Any) -> Any:
-    """Serve the current application. See :meth:`streamlens.App.launch`."""
+    """Serve the current application. See `App.launch`."""
     return current_app().launch(**options)

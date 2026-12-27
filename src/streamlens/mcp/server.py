@@ -1,4 +1,4 @@
-"""Expose :class:`~streamlens.mcp.tools.Inspector` through the official MCP SDK."""
+"""Expose `mcp.tools.Inspector` through the official MCP SDK."""
 
 from __future__ import annotations
 

@@ -81,7 +81,7 @@ def quantize(source: str | Path, destination: str | Path) -> Path:
     """Write a copy with 8-bit weights (dynamic quantization, no calibration data needed).
 
     Smaller is not always faster, and accuracy can change: compare both with
-    :func:`streamlens.compare` or :func:`streamlens.benchmark` on your own data.
+    `compare` or `benchmark` on your own data.
     """
     quantization = require("onnxruntime.quantization", extra="onnx", feature="ONNX quantization")
     destination = Path(destination)

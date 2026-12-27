@@ -83,7 +83,7 @@ class App:
         The function is returned unchanged, so it stays callable and testable on its own.
         ``render(input, output)`` draws a preview image for the dashboard. Strings in
         ``preprocess``, ``postprocess``, ``render``, and ``metrics`` name plugin extensions.
-        Extra keyword arguments override :class:`~streamlens.RuntimeConfig` for this stream.
+        Extra keyword arguments override `RuntimeConfig` for this stream.
         """
 
         decorating = target is None

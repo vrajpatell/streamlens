@@ -70,7 +70,7 @@ class Bridge(EventSink):
         await self.engine.close(drain=False)
 
     def close_from_thread(self) -> None:
-        """Schedule :meth:`close` on the loop that owns the session."""
+        """Schedule `close` on the loop that owns the session."""
         if self.loop is not None and self.loop.is_running():
             asyncio.run_coroutine_threadsafe(self.close(), self.loop)
 
@@ -82,7 +82,7 @@ class Bridge(EventSink):
         return None
 
     async def chunks(self, value: Any) -> AsyncIterator[Any]:
-        """Yield the partial outputs of one value, then its :class:`ItemResult`."""
+        """Yield the partial outputs of one value, then its `ItemResult`."""
         seq = self._next
         self._next += 1
         queue = self._waiting[seq] = asyncio.Queue()

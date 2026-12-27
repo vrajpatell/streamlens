@@ -46,7 +46,7 @@ def gpu_memory_mb() -> float | None:
 
 
 class ResourceSampler:
-    """Track process CPU and memory between calls to :meth:`sample`.
+    """Track process CPU and memory between calls to `sample`.
 
     CPU percent is relative to one core, so 250 means two and a half busy cores. As a context
     manager it also samples in the background to catch the memory peak.

@@ -39,7 +39,7 @@ class TrackioTracker:
 
 
 def log_comparison(report: Any, project: str, **init_options: Any) -> None:
-    """Store a :class:`~streamlens.ComparisonReport` as one Trackio run per model."""
+    """Store a `ComparisonReport` as one Trackio run per model."""
     for name, result in report.models.items():
         tracker = TrackioTracker(project, group=f"compare-{report.created_at}", **init_options)
         tracker.start(

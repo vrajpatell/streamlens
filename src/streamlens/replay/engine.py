@@ -176,7 +176,7 @@ async def areplay(
     ``mode="fast"`` runs at maximum throughput; ``mode="original"`` follows recorded
     timestamps, scaled by ``speed``. ``start`` (inclusive) and ``end`` (exclusive) select
     frames. ``preprocess`` replaces the model's preprocessing stages. ``options`` are
-    :class:`~streamlens.RuntimeConfig` fields, for example ``queue_size=2,
+    `RuntimeConfig` fields, for example ``queue_size=2,
     backpressure="drop_oldest"`` to reproduce drops under load.
 
     Inputs are reproduced exactly. Outputs are only as deterministic as the model.

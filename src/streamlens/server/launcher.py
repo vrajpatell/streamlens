@@ -93,7 +93,7 @@ def launch(
     open_browser: bool | None = None,
     block: bool = True,
 ) -> ServerHandle | None:
-    """Serve ``app``. See :meth:`streamlens.App.launch`."""
+    """Serve ``app``. See `App.launch`."""
     uvicorn = require("uvicorn", extra="ui", feature="The StreamLens server")
     from streamlens.server.app import create_app
     from streamlens.tracking import resolve_tracker

@@ -42,7 +42,7 @@ class ModelResult(BaseModel):
 
 
 class ComparisonReport(BaseModel):
-    """Results of :func:`compare`. The first model is the baseline."""
+    """Results of `compare`. The first model is the baseline."""
 
     created_at: str
     baseline: str
@@ -82,8 +82,8 @@ class ComparisonReport(BaseModel):
 def compare(models: Mapping[str, Any], dataset: Any, **options: Any) -> ComparisonReport:
     """Run several models on the same inputs and compare outputs, speed, and accuracy.
 
-    ``dataset`` is a recorded :class:`~streamlens.Session`, an input source, or an iterable of
-    inputs, ``(input, label)`` pairs, or mappings. See :func:`acompare` for all options.
+    ``dataset`` is a recorded `Session`, an input source, or an iterable of
+    inputs, ``(input, label)`` pairs, or mappings. See `acompare` for all options.
     """
     return run_sync(acompare(models, dataset, **options))
 
@@ -104,7 +104,7 @@ async def acompare(
     store: Store | None = None,
     **config: Any,
 ) -> ComparisonReport:
-    """Asynchronous :func:`compare`.
+    """Asynchronous `compare`.
 
     ``warmup`` items run first and are not measured. With several ``trials`` the models take
     turns, so slow drift such as thermal throttling affects them equally; outputs are compared
