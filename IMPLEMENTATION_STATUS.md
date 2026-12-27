@@ -22,8 +22,8 @@ For the design see [docs/architecture.md](docs/architecture.md); for the reasons
 
 | Check | Result |
 |---|---|
-| pytest, Python 3.12 / 3.11 | 400 / 400 passed |
-| pytest, Python 3.13 with Gradio 6 | 414 passed, 9 skipped because of missing packages |
+| pytest, Python 3.12 / 3.11 | 402 / 402 passed |
+| pytest, Python 3.13 with Gradio 6 | 416 passed, 9 skipped because of missing packages |
 | Integration suites with Transformers, Hub, Datasets, ONNX, Trackio, Gradio 5, FastRTC | 49 passed |
 | Vitest: dashboard / client | 34 / 20 passed |
 | Playwright, Chromium, three viewports, light and dark | 50 passed |
