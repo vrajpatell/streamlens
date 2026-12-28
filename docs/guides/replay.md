@@ -44,6 +44,43 @@ Latency compares processing time without waiting in the queue, so a fast replay 
 recording are comparable. It counts as a regression only above 25% **and** 0.5 ms, over at least
 20 frames. Even so, timing on a busy machine is noisy: confirm it with `sl.benchmark`.
 
+## Investigate a change
+
+`result.investigate()`, or `baseline.investigate(candidate)` for two recorded sessions, looks for
+the reason of a difference:
+
+```python
+why = result.investigate()
+why.suspicions  # possible causes, most likely first
+why.patterns  # frames grouped by what changed
+why.factors  # input properties that differ between changed and unchanged frames
+why.classes  # which of the baseline's answers changed
+why.settings  # model, configuration, and package versions that differ
+why.limits  # what could not be examined
+why.save("why.md")
+```
+
+It uses no language model and downloads nothing. There are three steps:
+
+1. **Measure.** StreamLens measures up to about 200 changed and 200 unchanged inputs: brightness,
+   contrast, and sharpness of images; loudness, clipping, and length of audio; length and
+   characters of text; numbers in JSON objects and tensors; and the baseline's score.
+2. **Suspect.** A property that clearly separates the two groups becomes a suspicion. So does an
+   answer of the baseline that nearly always changes, a package version, or a slower stage.
+3. **Test.** For brightness, contrast, and loudness, it brings the property of up to 40 changed
+   frames to the level of the unchanged ones and runs the candidate again. If the baseline's
+   answers return, and the opposite adjustment breaks unchanged frames, the test is *supported*.
+
+A suspicion without a supported test is a correlation. In a recording, light, motion, and the
+scene often change together, and only one of them may matter. A test is *inconclusive* if the
+candidate does not repeat its own recorded output for single frames, for instance because it
+remembers earlier ones. Even a supported test names the property that matters, not the line of
+code. If nothing stands out, the report says so.
+
+`result.investigate()` tests with the replayed model. For two recorded sessions, pass the
+candidate's function: `baseline.investigate(candidate, model=new_version)`. On the command line,
+that is `streamlens investigate BASELINE CANDIDATE --app APP.PY`.
+
 ## Tolerances
 
 ```python

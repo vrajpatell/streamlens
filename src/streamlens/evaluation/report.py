@@ -2,12 +2,29 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from streamlens.errors import ConfigurationError
 
 if TYPE_CHECKING:
     from streamlens.evaluation.compare import ComparisonReport
+    from streamlens.replay.investigate import Investigation, Suspicion
     from streamlens.schemas.records import RegressionReport
+
+
+def write_report(path: str | Path, markdown: Callable[[], str], data: Any) -> Path:
+    """Write ``.md`` or ``.json`` depending on the suffix."""
+    target = Path(path)
+    if target.suffix not in (".md", ".json"):
+        raise ConfigurationError(
+            f"Unsupported report type '{target.suffix}'.", hint="Use a .md or .json path."
+        )
+    text = markdown() if target.suffix == ".md" else json.dumps(data, indent=2, default=str)
+    target.write_text(text, encoding="utf-8")
+    return target
 
 
 def table(header: Sequence[str], rows: Sequence[Sequence[Any]]) -> str:
@@ -30,8 +47,11 @@ def _numeric(text: str) -> bool:
 
 
 def markdown_table(header: Sequence[str], rows: Sequence[Sequence[Any]]) -> str:
+    def cell(value: Any) -> str:
+        return " ".join(str(value).split()).replace("|", "\\|")  # error messages span lines
+
     lines = [header, ["---"] * len(header), *rows]
-    return "\n".join("| " + " | ".join(str(c).replace("|", "\\|") for c in r) + " |" for r in lines)
+    return "\n".join("| " + " | ".join(map(cell, r)) + " |" for r in lines)
 
 
 def _model_rows(report: ComparisonReport) -> tuple[list[str], list[list[str]]]:
@@ -131,6 +151,113 @@ def regression_markdown(report: RegressionReport) -> str:
             ),
         ]
     return "\n".join(lines) + "\n"
+
+
+def _suspicion_lines(suspicion: Suspicion) -> list[str]:
+    lines = [f"Measured: {suspicion.basis}"]
+    if suspicion.experiment is not None:
+        lines.append(f"Test: {suspicion.experiment.outcome}. {suspicion.experiment.summary}")
+    elif suspicion.testable:
+        lines.append("Not tested: run the investigation with the candidate's code to test it.")
+    else:
+        lines.append("Not tested: no experiment exists for this.")
+    return [*lines, f"Next: {suspicion.next_step}"]
+
+
+def investigation_text(report: Investigation) -> str:
+    lines = [f"{report.candidate} vs {report.baseline}: {report.verdict.upper()}"]
+    lines += [f"  - {reason}" for reason in report.reasons]
+    if report.suspicions:
+        lines += ["", "Possible causes, most likely first:"]
+    for number, suspicion in enumerate(report.suspicions, 1):
+        lines.append(f"  {number}. {suspicion.title}")
+        lines += [f"     {line}" for line in _suspicion_lines(suspicion)]
+    if report.patterns:
+        lines += ["", "What changed:"]
+        lines += [
+            f"  - {p.change}: {_frames(p.frames)}, first at frame {p.first}"
+            for p in report.patterns
+        ]
+    if report.settings:
+        lines += ["", "Settings that differ:"]
+        lines += [f"  - {s.name}: {s.baseline} -> {s.candidate}" for s in report.settings]
+    if report.limits:
+        lines += ["", "Limits:", *(f"  - {limit}" for limit in report.limits)]
+    return "\n".join(lines)
+
+
+def _frames(count: int) -> str:
+    return f"{count} frame{'' if count == 1 else 's'}"
+
+
+def investigation_markdown(report: Investigation) -> str:
+    """The investigation as a section that can stand alone or follow a regression report."""
+    lines = [f"## Why {report.candidate} differs from {report.baseline}", ""]
+    if not report.divergent and not report.suspicions:
+        return "\n".join([*lines, f"Nothing to explain; the verdict is {report.verdict}.", ""])
+    if report.suspicions:
+        lines += [
+            "Possible causes, most likely first. Only a supported test speaks for a cause.",
+            "",
+        ]
+    for number, suspicion in enumerate(report.suspicions, 1):
+        lines += [f"{number}. **{suspicion.title}**", ""]
+        lines += [f"    - {line}" for line in _suspicion_lines(suspicion)]
+        lines.append("")
+    if report.factors:
+        rows = [
+            [
+                f"{f.name}{f' ({f.unit.strip()})' if f.unit.strip() else ''}",
+                f"{f.changed:.4g}",
+                f"{f.unchanged:.4g}",
+                f"{f.separation:.2f}",
+            ]
+            for f in report.factors
+        ]
+        header = ["Property", "Changed frames", "Unchanged frames", "Separation"]
+        lines += [markdown_table(header, rows), ""]
+        lines += [
+            "Medians. A separation of 1 means that the property tells both groups apart fully.",
+            "",
+        ]
+    if report.patterns:
+        rows = [[p.change, str(p.frames), str(p.first)] for p in report.patterns]
+        lines += [markdown_table(["What changed", "Frames", "First"], rows), ""]
+    if report.classes:
+        rows = [[c.label, f"{c.changed} of {c.total}"] for c in report.classes]
+        lines += [markdown_table(["Baseline answer", "Changed"], rows), ""]
+    if report.stages:
+        rows = [[s.stage, f"{s.baseline_ms:.3f}", f"{s.candidate_ms:.3f}"] for s in report.stages]
+        lines += [markdown_table(["Stage", "Baseline p50 ms", "Candidate p50 ms"], rows), ""]
+    if report.settings:
+        rows = [[s.name, str(s.baseline), str(s.candidate)] for s in report.settings]
+        lines += [markdown_table(["Setting", "Baseline", "Candidate"], rows), ""]
+    if report.limits:
+        lines += ["Limits:", "", *(f"- {limit}" for limit in report.limits), ""]
+    if report.examples:
+        lines += ["### Regression test", "", *_regression_test(report), ""]
+    return "\n".join(lines)
+
+
+def _regression_test(report: Investigation) -> list[str]:
+    frames = ", ".join(map(str, report.examples))
+    return [
+        "If the baseline is right, this test keeps the change from coming back. It needs a bundle "
+        "of the baseline from `streamlens export`, and your model in place of `my_app.model`.",
+        "",
+        "```python",
+        "import pytest",
+        "import streamlens as sl",
+        "from my_app import model",
+        "",
+        "",
+        f'@pytest.mark.parametrize("frame", [{frames}])',
+        "def test_answers_like_the_baseline(frame, tmp_path):",
+        '    session = sl.import_bundle("baseline.slens", store=tmp_path)',
+        "    result = session.replay(model, start=frame, end=frame + 1, record=False)",
+        "    assert result.report.divergent == 0, result.report.reasons",
+        "```",
+    ]
 
 
 def environment_markdown(environment: dict[str, Any]) -> str:

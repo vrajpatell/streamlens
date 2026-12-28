@@ -14,6 +14,8 @@ First release candidate, planned as `0.1.0a1`.
 - Recording to a local SQLite store, `.slens` bundles, integrity checks, and retention.
 - Replay at full or original speed, by range, or frame by frame, with first divergence, tolerances,
   and the verdicts `match`, `changed`, `regression`, and `inconclusive`.
+- Investigation of a change: what sets the changed frames apart, and experiments that test
+  brightness, contrast, and loudness as a cause.
 - `compare` and `benchmark` with warmup, repeated trials, and Markdown and JSON reports.
 - FastAPI server with a versioned WebSocket protocol and reconnection.
 - Dashboard: Playground, Sessions, Replay, Compare, Performance, Console.

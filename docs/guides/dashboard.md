@@ -13,7 +13,7 @@ only. In demo mode a label says so.
 |---|---|
 | **Playground** | Run a stream on the camera, microphone, text, or generated data; see drops, latency, and errors as they happen |
 | **Sessions** | Find, inspect, annotate, verify, export, import, and delete recordings |
-| **Replay** | Compare two runs frame by frame, starting at the first difference |
+| **Replay** | Compare two runs frame by frame, starting at the first difference, and [test possible causes](replay.md#investigate-a-change) |
 | **Compare** | Measure several streams on the same recorded inputs |
 | **Performance** | See percentiles per stage and past benchmark results |
 | **Console** | Follow server events, errors, and tracebacks |

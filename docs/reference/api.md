@@ -30,6 +30,7 @@ except the modules shown on this page.
 ::: streamlens.Store
 ::: streamlens.ReplayResult
 ::: streamlens.RegressionReport
+::: streamlens.Investigation
 ::: streamlens.Tolerance
 ::: streamlens.Difference
 

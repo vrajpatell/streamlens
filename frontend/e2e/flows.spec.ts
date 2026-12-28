@@ -156,12 +156,28 @@ test("find the regression, step through it, and download the report", async ({ p
   expect(report).toContain("Verdict: regression");
 });
 
+test("find and test the cause of a regression", async ({ page }) => {
+  await page.goto("/#/replay");
+  await expect(page.getByText("The candidate treats dark images differently")).toBeVisible();
+  await expect(page.getByText("Suspicion, not tested")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Brightness of the input" })).toBeVisible();
+  await page.getByRole("button", { name: "Test causes" }).click();
+  await expect(page.getByText("Test: supported")).toBeVisible();
+  await expect(page.getByText(/40 of 40 changed frames agree/)).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download investigation" }).click();
+  const report = await readFile(await (await download).path(), "utf8");
+  expect(report).toContain("Test: supported");
+  expect(report).toContain("### Regression test");
+});
+
 test("replay a session through another stream", async ({ page }) => {
   await page.goto("/#/replay");
   await page.getByLabel("Baseline session").selectOption("demo-regression");
   await page.getByLabel("Replay through").selectOption("shapes-baseline");
   await page.getByRole("button", { name: "Replay", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Verdict: match" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Possible causes" })).toHaveCount(0);
 });
 
 test("compare streams on recorded inputs", async ({ page }) => {

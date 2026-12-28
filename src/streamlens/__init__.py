@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from streamlens.profiling import BenchmarkResult, benchmark
     from streamlens.recording import Frame, Session, Store, import_bundle, load_session, record
     from streamlens.recording.session import list_sessions
-    from streamlens.replay import ReplayResult, Tolerance
+    from streamlens.replay import Investigation, ReplayResult, Tolerance
     from streamlens.replay.divergence import Difference
     from streamlens.runtime import StreamSession
     from streamlens.schemas.records import RegressionReport
@@ -50,6 +50,7 @@ _EXPORTS = {
     "Difference": "replay.divergence",
     "Frame": "recording",
     "InputItem": "core.types",
+    "Investigation": "replay",
     "IterableSource": "inputs",
     "RegressionReport": "schemas.records",
     "ReplayResult": "replay",
@@ -90,6 +91,7 @@ __all__ = [
     "Difference",
     "Frame",
     "InputItem",
+    "Investigation",
     "IterableSource",
     "RegressionReport",
     "ReplayResult",

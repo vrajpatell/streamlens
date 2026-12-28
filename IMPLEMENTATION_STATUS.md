@@ -1,6 +1,6 @@
 # Implementation status
 
-State on 27 December 2026, before the first release (`0.1.0a1`). Nothing is published.
+State on 28 December 2026, before the first release (`0.1.0a1`). Nothing is published.
 For the design see [docs/architecture.md](docs/architecture.md); for the reasons behind it see
 [docs/decisions.md](docs/decisions.md).
 
@@ -10,7 +10,7 @@ For the design see [docs/architecture.md](docs/architecture.md); for the reasons
 |---|---|---|
 | 0 Foundation: names, API, protocol, tooling | done | `docs/decisions.md`, `pyproject.toml` |
 | 1 Engine and server | done | `runtime/`, `core/`, `server/` |
-| 2 Recording, replay, regression detection | done | `recording/`, `replay/` |
+| 2 Recording, replay, regression detection and investigation | done | `recording/`, `replay/` |
 | 3 Dashboard and TypeScript client | done | `frontend/`, `packages/typescript-client/` |
 | 4 Hugging Face, Gradio, FastRTC, Trackio, ONNX | done | `integrations/`, `tracking/` |
 | 5 Comparison, benchmarks, profiling | done | `evaluation/`, `profiling/`, `benchmarks/` |
@@ -22,11 +22,11 @@ For the design see [docs/architecture.md](docs/architecture.md); for the reasons
 
 | Check | Result |
 |---|---|
-| pytest, Python 3.12 / 3.11 | 423 / 423 passed |
+| pytest, Python 3.12 | 453 passed |
 | pytest, Python 3.13 with Gradio 6 | 437 passed, 9 skipped because of missing packages |
 | Integration suites with Transformers, Hub, Datasets, ONNX, Trackio, Gradio 5, FastRTC | 49 passed |
-| Vitest: dashboard / client | 20 / 35 passed |
-| Playwright, Chromium, three viewports, light and dark | 50 passed |
+| Vitest: dashboard / client | 23 / 36 passed |
+| Playwright, Chromium, three viewports, light and dark | 51 passed |
 | Ruff, mypy strict, ESLint, Prettier, `tsc`, generated types | clean |
 | Documentation build, strict | clean |
 | Wheel in clean environments: core only and `[ui]` | works |
@@ -112,9 +112,8 @@ Each has a regression test.
 
 ## How to continue
 
-1. Merge the audit fixes, then protect `main` and require the check `ci-passed`.
-2. Work through [the release checklist](docs/community/release-checklist.md).
-3. Pick from [the roadmap](docs/community/roadmap.md) or the
+1. Work through [the release checklist](docs/community/release-checklist.md).
+2. Pick from [the roadmap](docs/community/roadmap.md) or the
    [contributor tasks](docs/community/contributor-tasks.md).
 
 Set up a checkout as described in [CONTRIBUTING.md](CONTRIBUTING.md). To check the Hugging Face

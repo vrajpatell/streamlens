@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import aclosing
 from dataclasses import replace
@@ -69,17 +68,9 @@ class ComparisonReport(BaseModel):
 
     def save(self, path: str | Path) -> Path:
         """Write ``.md`` or ``.json`` depending on the suffix."""
-        target = Path(path)
-        if target.suffix == ".md":
-            content = self.to_markdown()
-        elif target.suffix == ".json":
-            content = json.dumps(self.model_dump(mode="json"), indent=2)
-        else:
-            raise ConfigurationError(
-                f"Unsupported report type '{target.suffix}'.", hint="Use a .md or .json path."
-            )
-        target.write_text(content, encoding="utf-8")
-        return target
+        from streamlens.evaluation.report import write_report
+
+        return write_report(path, self.to_markdown, self.model_dump(mode="json"))
 
 
 def compare(models: Mapping[str, Any], dataset: Any, **options: Any) -> ComparisonReport:

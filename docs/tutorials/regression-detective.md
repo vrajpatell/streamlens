@@ -61,9 +61,34 @@ Or open the **Replay** page (`streamlens serve`) to see both outputs drawn on th
 
 ![Replay debugger at the first divergence](../images/replay-dark.png)
 
+## Find out why
+
+```python
+why = result.investigate()
+why.show()
+
+cause = why.suspicions[0]
+assert cause.factor == "brightness"
+assert cause.experiment.outcome == "supported"
+```
+
+The first part of the answer is measured, and the second part is tested:
+
+```text
+1. The candidate treats dark images differently
+   Measured: Brightness is below 27.58 in 180 of 180 changed frames, and in 0 of 120 unchanged ones. ...
+   Test: supported. With pixel values times 1.86, 40 of 40 changed frames agree with the baseline
+   again. With the opposite adjustment, 40 of 40 unchanged frames stop agreeing.
+   Next: Look for a fixed threshold or normalization constant in the candidate.
+```
+
+`classify_shapes_fixed` does contain a fixed threshold. For how this works and when not to trust
+it, see [investigating a change](../guides/replay.md#investigate-a-change).
+
 ## Keep it from coming back
 
-Record both runs and compare them in CI. The command exits with status 3 on a regression:
+`why.save("why.md")` writes a report that ends with a pytest test for one frame of each kind of
+change. In CI, record both runs and compare them. The command exits with status 3 on a regression:
 
 ```bash
 streamlens replay shapes-v1 --app new_version.py -o report.md

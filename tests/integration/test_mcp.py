@@ -38,8 +38,8 @@ async def test_agent_workflow_in_process(seeded: tuple[sl.Store, str, str]) -> N
         tools = (await client.list_tools()).tools
         assert {t.name for t in tools} == {
             "list_sessions", "inspect_session", "get_session_metrics", "get_failed_events",
-            "compare_runs", "find_first_divergence", "get_benchmark_results",
-            "summarize_regressions",
+            "compare_runs", "find_first_divergence", "investigate_regression",
+            "get_benchmark_results", "summarize_regressions",
         }  # fmt: skip
         assert all(t.annotations.read_only_hint and t.description for t in tools)
 
@@ -57,6 +57,9 @@ async def test_agent_workflow_in_process(seeded: tuple[sl.Store, str, str]) -> N
         assert first["first"]["seq"] == 120
         report = await call("compare_runs", baseline=baseline, candidate=candidate)
         assert report["verdict"] == "regression" and len(report["divergences"]) <= 10
+        why = await call("investigate_regression", baseline=baseline, candidate=candidate)
+        assert why["suspicions"][0]["factor"] == "brightness"
+        assert why["suspicions"][0]["experiment"] is None and "points" not in why["factors"][0]
         loose = await call(
             "find_first_divergence", baseline=baseline, candidate=baseline, confidence_tolerance=0.5
         )

@@ -330,8 +330,12 @@ def diff_frames(
     candidate_name: str = "candidate",
     tolerance: Tolerance | None = None,
     comparator: Comparator | None = None,
+    on_compared: Callable[[Frame, Frame, Difference | None], None] | None = None,
 ) -> RegressionReport:
-    """Compare two runs and summarize where and how the candidate differs."""
+    """Compare two runs and summarize where and how the candidate differs.
+
+    ``on_compared`` is called for every frame that has a baseline output to compare against.
+    """
     tol = tolerance or Tolerance()
     if comparator is not None:
         try:
@@ -409,6 +413,8 @@ def diff_frames(
                 report.max_confidence_delta = max(report.max_confidence_delta or 0.0, delta)
             else:
                 report.max_numeric_delta = max(report.max_numeric_delta or 0.0, delta)
+        if on_compared is not None:
+            on_compared(first, second, difference)
         if difference is None:
             continue
         report.divergent += 1
@@ -514,6 +520,14 @@ def _preview(value: Any) -> Any:
     return to_jsonable(value)
 
 
+def _same_output_kind(baseline: Session, candidate: Session) -> None:
+    if baseline.record.output_kind != candidate.record.output_kind:
+        raise ConfigurationError(
+            f"Cannot compare {baseline.record.output_kind} with "
+            f"{candidate.record.output_kind} outputs."
+        )
+
+
 def diff_sessions(
     baseline: Session,
     candidate: Session,
@@ -523,11 +537,7 @@ def diff_sessions(
     **options: Any,
 ) -> RegressionReport:
     """Compare two recorded sessions, matching frames by sequence number."""
-    if baseline.record.output_kind != candidate.record.output_kind:
-        raise ConfigurationError(
-            f"Cannot compare {baseline.record.output_kind} with "
-            f"{candidate.record.output_kind} outputs."
-        )
+    _same_output_kind(baseline, candidate)
     return diff_frames(
         baseline.frames(),
         candidate.frames(),

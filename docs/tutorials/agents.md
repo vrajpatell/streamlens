@@ -29,6 +29,7 @@ Use `"args": ["mcp", "--store", "/path/to/sessions"]` for another session store.
 | `get_failed_events` | Which frames failed, and with what error? |
 | `compare_runs` | How do two runs of the same inputs differ? |
 | `find_first_divergence` | Where do they start to differ? |
+| `investigate_regression` | What sets the changed frames apart, and what may be the cause? |
 | `summarize_regressions` | Which replays of this session got worse? |
 | `get_benchmark_results` | What did `streamlens benchmark` measure before? |
 

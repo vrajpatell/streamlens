@@ -573,6 +573,16 @@ def test_seeded_demo_and_model_comparison(api: httpx.Client, server: Any) -> Non
     ).json()
     assert report["first_divergence"]["seq"] == REGRESSION_FRAME
     assert report["verdict"] == "regression"
+    pair = {"baseline": baseline_id, "candidate": candidate_id}
+    why = api.get("/api/investigate", params=pair).json()
+    assert why["suspicions"][0]["factor"] == "brightness"
+    assert why["suspicions"][0]["testable"] and why["suspicions"][0]["experiment"] is None
+    text = api.get("/api/investigate/report.md", params=pair)
+    assert "treats dark images differently" in text.text
+    assert "investigation.md" in text.headers["content-disposition"]
+    job = finish_job(api, api.post("/api/investigations", json=pair))
+    assert job["result"]["suspicions"][0]["experiment"]["outcome"] == "supported"
+    assert "Test: supported" in api.get(f"/api/jobs/{job['id']}/report.md").text
     page = api.get("/api/sessions", params={"query": "demo-reg", "sort": "name"}).json()
     assert page["total"] == 2
     job = finish_job(
@@ -657,6 +667,9 @@ async def test_read_only_mode() -> None:
         with httpx.Client(base_url=handle.url, trust_env=False) as client:
             assert client.delete("/api/sessions/x").json()["error"]["code"] == "read_only"
             assert client.post("/api/comparisons", json={"streams": ["s"]}).status_code == 403
+            pair = {"baseline": "a", "candidate": "b"}
+            assert client.post("/api/investigations", json=pair).status_code == 403
+            assert client.get("/api/investigate", params=pair).status_code == 404
         recording = await Client.open(handle.url, start("s", record={"name": "x"}))
         assert "read-only" in (await recording.next("error")).error.message
         watching = await Client.open(handle.url, start("s"))
