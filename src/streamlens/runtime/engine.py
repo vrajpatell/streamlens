@@ -453,8 +453,9 @@ class StreamSession:
             if realtime and item.timestamp is not None:
                 if origin is None:
                     origin, first_ts = now(), item.timestamp
-                delay = origin + (item.timestamp - first_ts) / speed - now()
-                if delay > 0:
+                due = origin + (item.timestamp - first_ts) / speed
+                # A sleep may end one clock tick early, which is 16 ms on Windows.
+                while (delay := due - now()) > 0:  # noqa: ASYNC110 - waits for a time
                     await asyncio.sleep(delay)
             await self.submit(
                 item.value,

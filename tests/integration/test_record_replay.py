@@ -121,6 +121,21 @@ def test_replay_at_original_timing(recorded: sl.Session) -> None:
     assert time.perf_counter() - started >= 0.5  # 1 s of recording at double speed
 
 
+def test_original_timing_survives_early_wake_ups(
+    recorded: sl.Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # asyncio.sleep may return up to one clock tick early, which is 16 ms on Windows.
+    sleep = asyncio.sleep
+
+    async def early(delay: float) -> None:
+        await sleep(max(delay - 0.016, 0))
+
+    monkeypatch.setattr("streamlens.runtime.engine.asyncio.sleep", early)
+    started = time.perf_counter()
+    recorded.replay(baseline, mode="original", speed=2.0, end=31, record=False)
+    assert time.perf_counter() - started >= 0.5
+
+
 def test_stepper_moves_and_compares(recorded: sl.Session) -> None:
     with recorded.step(candidate) as debugger:
         assert debugger.original() is None
