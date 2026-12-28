@@ -37,6 +37,13 @@ export interface BenchmarkResult {
   limitations: string[];
 }
 
+/** How many frames changed among those with the same baseline answer. */
+export interface ClassShare {
+  label: string;
+  changed: number;
+  total: number;
+}
+
 export interface CompareRequest {
   streams: string[];
   session_id?: string | null;
@@ -89,6 +96,37 @@ export interface ErrorInfo {
   traceback: string | null;
 }
 
+/** The candidate, run again on inputs in which only the suspected property was changed. */
+export interface Experiment {
+  adjustment: string;
+  reproduced: number;
+  reproduced_total: number;
+  restored: number;
+  restored_total: number;
+  provoked: number;
+  provoked_total: number;
+  outcome: "supported" | "partly supported" | "not supported" | "inconclusive";
+  summary: string;
+}
+
+/** A measured property that differs between the changed and the unchanged frames. */
+export interface Factor {
+  name: string;
+  unit: string;
+  changed: number;
+  unchanged: number;
+  side: "below" | "above";
+  threshold: number;
+  changed_beyond: number;
+  changed_total: number;
+  unchanged_beyond: number;
+  unchanged_total: number;
+  separation: number;
+  before: number | null;
+  after: number | null;
+  points: [number, number, boolean][];
+}
+
 /** Everything known about one input and its result. */
 export interface FrameRecord {
   seq: number;
@@ -106,9 +144,34 @@ export interface FrameRecord {
   meta: Record<string, unknown>;
 }
 
+/** What is known about a difference between two runs, and what is only suspected. */
+export interface Investigation {
+  baseline: string;
+  candidate: string;
+  verdict: "match" | "changed" | "regression" | "inconclusive";
+  compared: number;
+  divergent: number;
+  first_divergence: number | null;
+  reasons: string[];
+  suspicions: Suspicion[];
+  patterns: Pattern[];
+  classes: ClassShare[];
+  factors: Factor[];
+  stages: StageChange[];
+  settings: Setting[];
+  examples: number[];
+  limits: string[];
+}
+
+export interface InvestigationRequest {
+  baseline: string;
+  candidate: string;
+  confidence?: number | null;
+}
+
 export interface Job {
   id: string;
-  kind: "replay" | "comparison";
+  kind: "replay" | "comparison" | "investigation";
   status: "running" | "succeeded" | "failed" | "cancelled";
   created_at: string;
   done: number;
@@ -180,6 +243,13 @@ export interface ModelResult {
   resources: ResourceUsage;
   accuracy: number | null;
   labelled: number;
+}
+
+/** Frames that changed in the same way. */
+export interface Pattern {
+  change: string;
+  frames: number;
+  first: number;
 }
 
 /** A stored value: small JSON inline, everything else by content hash. */
@@ -281,6 +351,20 @@ export interface SessionRecord {
   warnings: string[];
 }
 
+/** A recorded setting, version, or property of the machine that is not the same. */
+export interface Setting {
+  name: string;
+  baseline: unknown;
+  candidate: unknown;
+}
+
+/** Median time of one stage in milliseconds, over the frames both runs completed. */
+export interface StageChange {
+  stage: string;
+  baseline_ms: number;
+  candidate_ms: number;
+}
+
 export interface StreamInfo {
   name: string;
   input: string;
@@ -302,6 +386,16 @@ export interface Summary {
   p90: number;
   p95: number;
   p99: number;
+}
+
+/** A possible cause. Not proven unless its experiment supports it. */
+export interface Suspicion {
+  title: string;
+  basis: string;
+  next_step: string;
+  factor: string | null;
+  testable: boolean;
+  experiment: Experiment | null;
 }
 
 export interface Timeline {

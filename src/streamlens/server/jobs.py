@@ -17,10 +17,12 @@ from streamlens.utils import new_id, utc_now
 MAX_KEPT = 50
 MAX_RUNNING = 2
 
+JobKind = Literal["replay", "comparison", "investigation"]
+
 
 class Job(BaseModel):
     id: str
-    kind: Literal["replay", "comparison"]
+    kind: JobKind
     status: Literal["running", "succeeded", "failed", "cancelled"] = "running"
     created_at: str
     done: int = 0
@@ -38,7 +40,7 @@ class JobRunner:
 
     def submit(
         self,
-        kind: Literal["replay", "comparison"],
+        kind: JobKind,
         work: Callable[[Job], Awaitable[Any]],
         total: int | None = None,
     ) -> Job:

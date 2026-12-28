@@ -3,6 +3,7 @@ import type {
   BenchmarkResult,
   CompareRequest,
   FrameRecord,
+  Investigation,
   Job,
   LiveOverview,
   LogEntry,
@@ -105,6 +106,10 @@ export const api = {
   },
   compare: (baseline: string, candidate: string, signal?: AbortSignal) =>
     request<RegressionReport>("GET", "/compare", { query: { baseline, candidate }, signal }),
+  investigate: (baseline: string, candidate: string, signal?: AbortSignal) =>
+    request<Investigation>("GET", "/investigate", { query: { baseline, candidate }, signal }),
+  testCauses: (baseline: string, candidate: string) =>
+    request<Job>("POST", "/investigations", { json: { baseline, candidate } }),
   replay: (session: string, body: ReplayRequest) =>
     request<Job>("POST", `/sessions/${id(session)}/replays`, { json: body }),
   compareModels: (body: CompareRequest) => request<Job>("POST", "/comparisons", { json: body }),

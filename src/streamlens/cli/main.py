@@ -126,6 +126,15 @@ def build_parser() -> argparse.ArgumentParser:
     _output_options(compare)
     compare.add_argument("--store", help="session store directory")
 
+    why = add("investigate", _investigate, "Look for the reason why two recorded sessions differ")
+    why.add_argument("baseline", help="session id or name")
+    why.add_argument("candidate", help="session id or name of a run on the same inputs")
+    why.add_argument("--app", help="Python file with the candidate, to test the causes (or 'demo')")
+    why.add_argument("--stream", help="stream to test (default: the one that was recorded)")
+    _tolerance_options(why)
+    _output_options(why)
+    why.add_argument("--store", help="session store directory")
+
     bench = add("benchmark", _benchmark, "Measure a stream with warmup and repeated trials")
     bench.add_argument("app", metavar="APP.PY", help="Python file, or 'demo'")
     bench.add_argument("--stream", help="stream to measure (default: the only one)")
@@ -555,6 +564,24 @@ def _compare(args: argparse.Namespace) -> int:
         _emit(args, data, lambda: regression_text(regression))
     failing = {"regression", "inconclusive", *(["changed"] if args.fail_on_change else [])}
     return EXIT_FINDING if regression.verdict in failing else EXIT_OK
+
+
+def _investigate(args: argparse.Namespace) -> int:
+    from streamlens.evaluation.report import investigation_text
+
+    baseline, candidate = _session(args, args.baseline), _session(args, args.candidate)
+    model = None
+    if args.app:
+        app = load_app(args.app, store=args.store)
+        recorded = candidate.record.stream
+        model = app.get(args.stream or (recorded if recorded in app.streams else None))
+    elif args.stream:
+        _fail("--stream needs --app.", "Name the Python file that defines the stream.")
+    report = baseline.investigate(candidate, model=model, tolerance=_tolerances(args))
+    data = report.model_dump(mode="json")
+    _write_report(args, data, report.to_markdown)
+    _emit(args, data, lambda: investigation_text(report))
+    return EXIT_FINDING if report.verdict in ("regression", "inconclusive") else EXIT_OK
 
 
 def _benchmark(args: argparse.Namespace) -> int:

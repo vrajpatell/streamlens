@@ -11,6 +11,7 @@
 | `sessions list`, `inspect`, `verify`, `delete`, `prune` | Manage recordings |
 | `replay SESSION --app APP.PY [--stream NAME]` | Replay and compare with the original |
 | `compare A B` | Compare two recordings, or with `--app` two streams on one source |
+| `investigate A B [--app APP.PY]` | Look for the reason of a difference; with `--app`, test it |
 | `benchmark APP.PY` | Measure a stream |
 | `export SESSION`, `import FILE` | Portable `.slens` bundles |
 | `mcp` | Read-only MCP server |
@@ -19,7 +20,7 @@
 
 Sessions are named by id, the start of an id, or name; for a name the newest session wins.
 
-`run`, `replay`, `compare --app`, and `benchmark` execute the Python file you give them.
+`run`, `replay`, `compare --app`, `investigate --app`, and `benchmark` execute the Python file you give them.
 
 ## Exit codes
 

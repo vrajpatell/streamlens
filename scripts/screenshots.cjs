@@ -17,6 +17,8 @@ async function main() {
     const shot = (name) => page.screenshot({ path: `${directory}/${name}-${colorScheme}.png` });
     await page.goto(`${base}/#/replay`);
     await page.getByRole("heading", { name: "Frame 120" }).waitFor();
+    await page.getByRole("button", { name: "Test causes" }).click();
+    await page.getByText("Test: supported").waitFor();
     await page.waitForTimeout(500);
     await shot("replay");
     if (colorScheme === "light") continue;

@@ -109,6 +109,22 @@ class Inspector:
             "first": _divergence(first.model_dump(mode="json")) if first else None,
         }
 
+    def investigate_regression(
+        self, baseline: str, candidate: str, confidence_tolerance: float | None = None
+    ) -> dict[str, Any]:
+        """What sets the frames that changed apart from the others, and possible causes.
+
+        Suspicions are correlations, not proof. A person can test them with
+        `streamlens investigate BASELINE CANDIDATE --app APP.PY`.
+        """
+        report = self._session(baseline).investigate(
+            self._session(candidate), tolerance=_tolerance(confidence_tolerance)
+        )
+        data = report.model_dump(mode="json", exclude={"factors": {"__all__": {"points"}}})
+        for part in ("patterns", "settings"):
+            data[part] = [_short(entry) for entry in data[part]]
+        return data
+
     def get_benchmark_results(self, name: str | None = None, limit: int = 10) -> dict[str, Any]:
         """Saved results of `streamlens benchmark`, newest first, with hardware details."""
         results = [
@@ -155,12 +171,11 @@ class Inspector:
     def _diff(
         self, baseline: str, candidate: str, confidence_tolerance: float | None
     ) -> RegressionReport:
-        tolerance = (
-            Tolerance()
-            if confidence_tolerance is None
-            else Tolerance.build(confidence=confidence_tolerance)
+        return diff_sessions(
+            self._session(baseline),
+            self._session(candidate),
+            tolerance=_tolerance(confidence_tolerance),
         )
-        return diff_sessions(self._session(baseline), self._session(candidate), tolerance=tolerance)
 
 
 TOOLS = (
@@ -170,9 +185,14 @@ TOOLS = (
     "get_failed_events",
     "compare_runs",
     "find_first_divergence",
+    "investigate_regression",
     "get_benchmark_results",
     "summarize_regressions",
 )
+
+
+def _tolerance(confidence: float | None) -> Tolerance:
+    return Tolerance() if confidence is None else Tolerance.build(confidence=confidence)
 
 
 def _clamp(limit: int) -> int:

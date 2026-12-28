@@ -74,6 +74,8 @@ streamlens replay baseline --app new_version.py
   recorded, not hidden.
 - **Honest measurements.** Percentiles per stage, warmup, repeated trials, hardware in every report.
   No accuracy without labels, no one-way latency across unsynchronized clocks.
+- **Reasons, not only differences.** `result.investigate()` measures what the changed frames have
+  in common, corrects it, and runs the model again to see whether that was the cause.
 - **Faithful replay.** Inputs are verified by hash. Tolerances decide what counts as a change.
 - **Private.** No telemetry. Raw camera and microphone data is stored only with consent.
 - **Small core.** NumPy and Pydantic. Everything else is optional.

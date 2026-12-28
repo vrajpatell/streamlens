@@ -28,6 +28,7 @@ from streamlens.profiling.environment import capture_environment
 from streamlens.profiling.resources import ResourceSampler
 from streamlens.recording import Session, import_bundle, load_session
 from streamlens.replay import Tolerance, diff_sessions
+from streamlens.replay.investigate import Investigation, ainvestigate, investigate
 from streamlens.schemas.protocol import PROTOCOL_VERSION, StreamInfo
 from streamlens.schemas.records import (
     Annotation,
@@ -115,6 +116,13 @@ class CompareRequest(_Request):
     synthetic_frames: int = Field(300, ge=1, le=5000)
     trials: int = Field(1, ge=1, le=10)
     warmup: int = Field(3, ge=0, le=100)
+    confidence: float | None = Field(None, ge=0)
+
+
+class InvestigationRequest(_Request):
+    baseline: str
+    #: Recorded run of a stream of this server; its suspected causes are tested.
+    candidate: str
     confidence: float | None = Field(None, ge=0)
 
 
@@ -350,6 +358,41 @@ def create_router(hub: SessionHub, jobs: JobRunner) -> APIRouter:
         environment = environment_markdown(session(candidate).record.environment)
         return _markdown(f"{regression_markdown(report)}\n{environment}\n", "regression-report.md")
 
+    @router.get("/investigate")
+    def explain(
+        baseline: str, candidate: str, confidence: Annotated[float | None, Query(ge=0)] = None
+    ) -> Investigation:
+        """Measure what sets the changed frames apart. Runs no model."""
+        return investigate(session(baseline), session(candidate), tolerance=_tolerance(confidence))
+
+    @router.get("/investigate/report.md")
+    def explain_report(
+        baseline: str, candidate: str, confidence: Annotated[float | None, Query(ge=0)] = None
+    ) -> PlainTextResponse:
+        return _markdown(explain(baseline, candidate, confidence).to_markdown(), "investigation.md")
+
+    @router.post("/investigations", status_code=202)
+    async def test_causes(body: InvestigationRequest) -> Job:
+        """Investigate, and run the candidate on adjusted inputs to test each suspected cause."""
+        writable()
+        baseline, candidate = await asyncio.gather(
+            asyncio.to_thread(session, body.baseline), asyncio.to_thread(session, body.candidate)
+        )
+        baseline.inputs()
+        definition = hub.app.get(candidate.record.stream)
+
+        async def work(job: Job) -> Any:
+            report = await ainvestigate(
+                baseline,
+                candidate,
+                model=definition,
+                tolerance=_tolerance(body.confidence),
+                executors=hub.app.executors,
+            )
+            return report.model_dump(mode="json")
+
+        return jobs.submit("investigation", work)
+
     @router.post("/sessions/{session_id}/replays", status_code=202)
     async def replay(session_id: str, body: ReplayRequest) -> Job:
         writable()
@@ -442,6 +485,8 @@ def create_router(hub: SessionHub, jobs: JobRunner) -> APIRouter:
             raise RecordingError(f"The job has no report; its status is '{found.status}'.")
         if found.kind == "comparison":
             text = ComparisonReport.model_validate(found.result).to_markdown()
+        elif found.kind == "investigation":
+            text = Investigation.model_validate(found.result).to_markdown()
         else:
             text = regression_markdown(RegressionReport.model_validate(found.result))
         return _markdown(text, f"{found.kind}-report.md")

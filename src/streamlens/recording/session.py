@@ -21,6 +21,7 @@ from streamlens.schemas.records import (
 
 if TYPE_CHECKING:
     from streamlens.replay import ReplayResult, Stepper
+    from streamlens.replay.investigate import Investigation
 
 _UNSET: Any = object()
 
@@ -222,6 +223,17 @@ class Session:
         from streamlens.replay import diff_sessions
 
         return diff_sessions(self, candidate, comparator=comparator, **tolerance)
+
+    def investigate(self, candidate: Session, **options: Any) -> Investigation:
+        """Look for the reason why ``candidate``, a run of the same inputs, differs.
+
+        Pass its function as ``model`` to test each suspected cause: StreamLens corrects the
+        property, such as the brightness, and checks whether this session's answers come back.
+        ``preprocess``, ``tolerance``, and ``comparator`` work as in `replay`.
+        """
+        from streamlens.replay.investigate import investigate
+
+        return investigate(self, candidate, **options)
 
 
 def load_session(id_or_name: str, *, store: Store | str | Path | None = None) -> Session:

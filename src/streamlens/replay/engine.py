@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -21,6 +21,7 @@ from streamlens.utils import echo, run_sync
 
 if TYPE_CHECKING:
     from streamlens.core.processor import StreamDefinition
+    from streamlens.replay.investigate import Investigation
 
 ReplayMode = Literal["fast", "original"]
 
@@ -88,6 +89,7 @@ class ReplayResult:
         report: RegressionReport,
         metrics: MetricsSnapshot,
         session: Session | None,
+        explain: Callable[[bool], Coroutine[Any, Any, Investigation]],
     ) -> None:
         self.baseline = baseline
         self.report = report
@@ -95,6 +97,7 @@ class ReplayResult:
         #: The stored replay, or ``None`` when ``record=False``.
         self.session = session
         self._frames = frames
+        self._explain = explain
 
     def __iter__(self) -> Iterator[Frame]:
         return self._frames()
@@ -118,20 +121,24 @@ class ReplayResult:
 
         echo(regression_text(self.report))
 
+    def investigate(self, *, test: bool = True) -> Investigation:
+        """Look for the reason of the differences. See `Session.investigate`.
+
+        The replayed model is at hand, so suspected causes are tested unless ``test=False``.
+        """
+        return run_sync(self.ainvestigate(test=test))
+
+    async def ainvestigate(self, *, test: bool = True) -> Investigation:
+        return await self._explain(test)
+
     def save(self, path: str | Path) -> Path:
         """Write the comparison as Markdown (``.md``) or JSON (``.json``)."""
-        from streamlens.evaluation.report import regression_markdown
+        from streamlens.evaluation.report import regression_markdown, write_report
 
-        target = Path(path)
-        if target.suffix not in (".md", ".json"):
-            raise ConfigurationError("Replay reports use a .md or .json path.")
-        text = (
-            regression_markdown(self.report)
-            if target.suffix == ".md"
-            else self.report.model_dump_json(indent=2)
+        report = self.report
+        return write_report(
+            path, lambda: regression_markdown(report), report.model_dump(mode="json")
         )
-        target.write_text(text, encoding="utf-8")
-        return target
 
 
 def _definition(session: Session, model: Any, preprocess: Any) -> StreamDefinition:
@@ -149,6 +156,17 @@ def _definition(session: Session, model: Any, preprocess: Any) -> StreamDefiniti
         output=None if declared is not None else session.record.output_kind,
         preprocess=preprocess,
     )
+
+
+def replay_definition(session: Session, model: Any, preprocess: Any) -> StreamDefinition:
+    """Declare ``model`` for the inputs of ``session``, and check that its outputs compare."""
+    definition = _definition(session, model, preprocess)
+    if definition.output != session.record.output_kind:
+        raise ConfigurationError(
+            f"The model returns {definition.output} but the session holds "
+            f"{session.record.output_kind} outputs, so they cannot be compared."
+        )
+    return definition
 
 
 def _replay_config(session: Session, options: dict[str, Any]) -> RuntimeConfig:
@@ -195,12 +213,7 @@ async def areplay(
         comparator = current_app().plugins.lookup("comparators", comparator)
     if speed <= 0:
         raise ConfigurationError("Playback speed must be greater than zero.")
-    definition = _definition(session, model, preprocess)
-    if definition.output != session.record.output_kind:
-        raise ConfigurationError(
-            f"The model returns {definition.output} but the session holds "
-            f"{session.record.output_kind} outputs, so they cannot be compared."
-        )
+    definition = replay_definition(session, model, preprocess)
     source = session.inputs(start=start, end=end)
     config = _replay_config(session, options)
     realtime = mode == "original"
@@ -249,7 +262,24 @@ async def areplay(
             comparator=comparator,
         )
     )
-    return ReplayResult(session, frames, report, metrics, stored)
+
+    async def explain(test: bool) -> Investigation:
+        from streamlens.replay.investigate import study
+
+        return await study(
+            session,
+            frames,
+            name=definition.name,
+            record=stored.record if stored else None,
+            model=definition if test else None,
+            start=start,
+            end=end,
+            tolerance=tolerance,
+            comparator=comparator,
+            executors=executors,
+        )
+
+    return ReplayResult(session, frames, report, metrics, stored, explain)
 
 
 class Stepper:

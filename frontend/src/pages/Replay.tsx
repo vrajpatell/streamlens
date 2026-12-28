@@ -26,6 +26,7 @@ import { ms, number, percent } from "../lib/format";
 import { asError, useAction, useJob, useKeys, useLoad } from "../lib/hooks";
 import { useRoute } from "../lib/router";
 import { FrameFacts } from "./SessionDetail";
+import { Why } from "./Why";
 
 export function Replay({ info }: { info: ServerInfo }) {
   const { params, setParams } = useRoute();
@@ -105,7 +106,12 @@ export function Replay({ info }: { info: ServerInfo }) {
         )}
       </div>
       {baseline && candidate ? (
-        <Debugger key={`${baseline} ${candidate}`} baseline={baseline} candidate={candidate} />
+        <Debugger
+          key={`${baseline} ${candidate}`}
+          info={info}
+          baseline={baseline}
+          candidate={candidate}
+        />
       ) : (
         <Panel>
           <Empty>
@@ -188,13 +194,22 @@ function NewReplay({
 }
 
 interface Pair {
+  info: ServerInfo;
   report: RegressionReport;
   first: Timeline;
   second: Timeline;
   names: [SessionRecord, SessionRecord];
 }
 
-function Debugger({ baseline, candidate }: { baseline: string; candidate: string }) {
+function Debugger({
+  info,
+  baseline,
+  candidate,
+}: {
+  info: ServerInfo;
+  baseline: string;
+  candidate: string;
+}) {
   const { data, error, reload } = useLoad(`${baseline} ${candidate}`, async (signal) => {
     const [report, first, second, a, b] = await Promise.all([
       api.compare(baseline, candidate, signal),
@@ -203,11 +218,11 @@ function Debugger({ baseline, candidate }: { baseline: string; candidate: string
       api.session(baseline, signal),
       api.session(candidate, signal),
     ]);
-    return { report, first, second, names: [a, b] } satisfies Pair;
+    return { report, first, second, names: [a, b] } satisfies Omit<Pair, "info">;
   });
   if (error) return <ErrorNote error={asError(error)} onRetry={reload} />;
   if (!data) return <p className="text-soft">Comparing frames…</p>;
-  return <Result {...data} />;
+  return <Result info={info} {...data} />;
 }
 
 export function divergentIndexes(seqs: number[], ranges: [number, number][]): Set<number> {
@@ -221,7 +236,7 @@ export function divergentIndexes(seqs: number[], ranges: [number, number][]): Se
   return result;
 }
 
-function Result({ report, first, second, names }: Pair) {
+function Result({ info, report, first, second, names }: Pair) {
   const { params, setParams } = useRoute();
   const seqs = useMemo(
     () => [...new Set([...first.points, ...second.points].map((p) => p.seq))].sort((a, b) => a - b),
@@ -308,6 +323,15 @@ function Result({ report, first, second, names }: Pair) {
   return (
     <>
       <Verdict report={report} baseline={names[0]} candidate={names[1]} />
+      {(report.divergent > 0 || report.latency?.regression) && (
+        <Why
+          info={info}
+          baseline={names[0]}
+          candidate={names[1]}
+          seq={seq}
+          onSelect={(frame) => setParams({ frame })}
+        />
+      )}
       <Panel
         title={`Frame ${number(seq)}`}
         actions={

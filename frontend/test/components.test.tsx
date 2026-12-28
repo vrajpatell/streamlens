@@ -5,10 +5,11 @@ import { App } from "../src/App";
 import { LineChart } from "../src/components/charts";
 import { FrameStrip } from "../src/components/timeline";
 import { Value } from "../src/components/payload";
-import type { ComparisonReport, Job, ModelResult } from "../src/generated/api";
+import type { ComparisonReport, Investigation, Job, ModelResult } from "../src/generated/api";
 import { api } from "../src/lib/api";
 import { useJob, useLoad } from "../src/lib/hooks";
 import { Result } from "../src/pages/Compare";
+import { Findings } from "../src/pages/Why";
 
 const format = (v: number | null): string => (v === null ? "none" : `${v} ms`);
 
@@ -173,5 +174,89 @@ describe("useJob", () => {
       request.mockRestore();
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Findings", () => {
+  const report: Investigation = {
+    baseline: "a",
+    candidate: "b",
+    verdict: "changed",
+    compared: 20,
+    divergent: 10,
+    first_divergence: 10,
+    reasons: [],
+    suspicions: [],
+    patterns: [{ change: "the text differs", frames: 10, first: 10 }],
+    classes: [],
+    factors: [],
+    stages: [],
+    settings: [{ name: "seed", baseline: null, candidate: 1 }],
+    examples: [10],
+    limits: ["Nothing that was measured sets the changed frames apart."],
+  };
+  const suspicion = {
+    title: "The candidate treats quiet audio differently",
+    basis: "Loudness is below -30 dB in 10 of 10 changed frames.",
+    next_step: "Look for a fixed silence threshold.",
+    factor: "loudness",
+    testable: true,
+    experiment: null,
+  };
+
+  it("says that no cause was found, and what was measured", () => {
+    render(<Findings report={report} seq={0} onSelect={vi.fn()} />);
+    expect(screen.getAllByText(/^Nothing that was measured/).length).toBeGreaterThan(0);
+    expect(screen.getByText("10, first at 10")).toBeInTheDocument();
+    expect(screen.getByText("– → 1")).toBeInTheDocument();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("tells a suspicion from a refuted one, and draws no chart of negative values", () => {
+    const factor = {
+      name: "loudness",
+      unit: " dB",
+      changed: -40,
+      unchanged: -14,
+      side: "below" as const,
+      threshold: -30,
+      changed_beyond: 10,
+      changed_total: 10,
+      unchanged_beyond: 0,
+      unchanged_total: 10,
+      separation: 1,
+      before: null,
+      after: null,
+      points: [[0, -14, false] as [number, number, boolean]],
+    };
+    const view = render(
+      <Findings
+        report={{ ...report, suspicions: [suspicion], factors: [factor] }}
+        seq={0}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Suspicion, not tested")).toBeInTheDocument();
+    expect(screen.queryByRole("img")).toBeNull();
+    const experiment = {
+      adjustment: "volume changed by +26.0 dB",
+      reproduced: 10,
+      reproduced_total: 10,
+      restored: 0,
+      restored_total: 10,
+      provoked: 0,
+      provoked_total: 10,
+      outcome: "not supported" as const,
+      summary: "0 of 10 changed frames agree with the baseline again.",
+    };
+    view.rerender(
+      <Findings
+        report={{ ...report, suspicions: [{ ...suspicion, experiment }], factors: [factor] }}
+        seq={0}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Test: not supported")).toBeInTheDocument();
+    expect(screen.getByText(experiment.summary)).toBeInTheDocument();
   });
 });

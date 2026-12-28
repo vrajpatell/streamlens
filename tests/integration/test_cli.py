@@ -112,6 +112,20 @@ def test_replay_and_compare_find_the_regression(
     assert code == 2
 
 
+def test_investigate(
+    session_id: str, app_file: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, data = run(capsys, "replay", session_id, "--app", app_file, "--stream", "bad")
+    pair, report = ("investigate", session_id, data["replay_id"]), tmp_path / "why.md"
+    code, data = run(capsys, *pair, "--app", app_file, "-o", str(report))
+    assert code == 3 and data["first_divergence"] == 5
+    assert "### Regression test" in report.read_text()
+    assert main([*pair]) == 3
+    assert "Limits:" in capsys.readouterr().out
+    assert main([*pair, "--stream", "bad"]) == 2
+    assert main(["investigate", session_id, session_id]) == 0
+
+
 def test_prune_is_a_dry_run_by_default(session_id: str, capsys: pytest.CaptureFixture[str]) -> None:
     code, data = run(capsys, "sessions", "prune", "--max-sessions", "0")
     assert (code, data) == (0, {"dry_run": True, "sessions": [session_id]})
