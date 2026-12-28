@@ -703,12 +703,14 @@ async def _experiment(
     changed = _spread(list(evidence.changed), TEST_FRAMES)
     unchanged = _spread(evidence.unchanged, TEST_FRAMES)
     # Wrong answers are what matters when there are any; otherwise every difference counts.
-    severe = {"label", "error"}
-    if not severe & set(evidence.changed.values()):
-        severe = set(evidence.changed.values())
+    wrong = {"label", "error"}
+    any_difference = not wrong & set(evidence.changed.values())
 
     def differs(expected: Frame, found: Frame | None) -> bool:
-        return found is None or change(expected, found) in severe
+        if found is None:
+            return True
+        kind = change(expected, found)
+        return kind is not None if any_difference else kind in wrong
 
     plain = await run(changed, None)
     better = await run(changed, (factor.changed, factor.unchanged))

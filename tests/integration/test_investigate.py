@@ -100,6 +100,23 @@ def test_an_experiment_refutes_a_coincidence(dimmed: sl.Session) -> None:
     assert (cause.experiment.restored, cause.experiment.provoked) == (0, 0)
 
 
+def test_a_crash_after_the_adjustment_is_not_a_repair(run: Any) -> None:
+    frames = [np.full((8, 8), 40 if i % 2 else 100, np.uint8) for i in range(40)]
+    for frame in frames[1::2]:
+        frame[0, 0] = 200  # overexposed as soon as the image is brightened
+
+    def candidate(frame: np.ndarray) -> str:
+        if frame.max() == 255:
+            raise ValueError("overexposed")
+        return "dim" if frame.mean() < 70 else "fine"
+
+    session = run(lambda frame: "fine", frames, input="image", output="text")
+    report = session.replay(candidate, record=False).investigate()
+    experiment = next(s.experiment for s in report.suspicions if s.factor == "brightness")
+    assert experiment is not None and experiment.outcome == "partly supported"
+    assert (experiment.restored, experiment.provoked) == (0, 20)
+
+
 def test_an_unreliable_model_makes_a_test_inconclusive(dimmed: sl.Session) -> None:
     class Counting:
         """Depends on the frames before, so single frames cannot be repeated."""
