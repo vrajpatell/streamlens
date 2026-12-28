@@ -34,6 +34,9 @@ RESPONSES = [
 ]  # fmt: skip
 REQUESTS = [routes.ReplayRequest, routes.CompareRequest, routes.AnnotationRequest]
 
+#: Event fields added after a protocol version was first used. Older servers do not send them.
+ADDED_LATER = [("ErrorEvent", "seq")]
+
 
 class Serialized(GenerateJsonSchema):
     """The server always sends every field, so none of them is optional for a reader."""
@@ -102,6 +105,8 @@ def generate() -> dict[Path, str]:
     server = TypeAdapter(protocol.ServerEvent).json_schema(
         mode="serialization", schema_generator=Serialized
     )
+    for event, field in ADDED_LATER:
+        server["$defs"][event]["required"].remove(field)
     # A client may omit fields with defaults; metrics types only occur in server events.
     definitions = {**client["$defs"], **server["$defs"]}
     parts = [
