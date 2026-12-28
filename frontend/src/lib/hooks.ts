@@ -15,32 +15,36 @@ export const asError = (value: unknown): Error =>
 
 /**
  * Load data for `key`. A null key loads nothing. With `every`, the request repeats that many
- * milliseconds after the previous one finished, and pauses while the page is hidden.
+ * milliseconds after the previous one finished, and pauses while the page is hidden. It stops for
+ * good when `until` accepts the data.
  */
 export function useLoad<T>(
   key: string | null,
   load: (signal: AbortSignal) => Promise<T>,
   every?: number,
+  until?: (data: T) => boolean,
 ): Loaded<T> {
   const [state, setState] = useState<{ key: string | null; data?: T; error?: Error }>({ key });
   const [loading, setLoading] = useState(key !== null);
   const [version, setVersion] = useState(0);
-  const latest = useRef(load);
+  const latest = useRef({ load, until });
   useEffect(() => {
-    latest.current = load;
+    latest.current = { load, until };
   });
 
   useEffect(() => {
     if (key === null) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let complete = false;
     const run = async (): Promise<void> => {
       if (every === undefined || !document.hidden) {
         setLoading(true);
         try {
-          const data = await latest.current(controller.signal);
+          const data = await latest.current.load(controller.signal);
           if (controller.signal.aborted) return;
           setState({ key, data });
+          complete = latest.current.until?.(data) ?? false;
         } catch (error) {
           if (controller.signal.aborted) return;
           setState((old) => ({
@@ -51,7 +55,7 @@ export function useLoad<T>(
         }
         setLoading(false);
       }
-      if (every !== undefined) timer = setTimeout(() => void run(), every);
+      if (every !== undefined && !complete) timer = setTimeout(() => void run(), every);
     };
     void run();
     return () => {
@@ -94,21 +98,22 @@ export function useAction(): {
   return { busy, error, run, clear };
 }
 
+const isFinished = (job: Job): boolean => job.status !== "running";
+
 /** Follow a background job until it finishes. */
 export function useJob(jobId: string | null, onDone?: (job: Job) => void): Job | undefined {
-  const [finished, setFinished] = useState<string>();
-  const done = finished === jobId;
-  const { data } = useLoad(jobId, (signal) => api.job(jobId ?? "", signal), done ? undefined : 250);
+  const { data } = useLoad(jobId, (signal) => api.job(jobId ?? "", signal), 250, isFinished);
   const callback = useRef(onDone);
+  const reported = useRef<string>(undefined);
   useEffect(() => {
     callback.current = onDone;
   });
   useEffect(() => {
-    if (data && data.status !== "running" && !done) {
-      setFinished(data.id);
+    if (data && isFinished(data) && reported.current !== data.id) {
+      reported.current = data.id;
       callback.current?.(data);
     }
-  }, [data, done]);
+  }, [data]);
   return data;
 }
 

@@ -8,6 +8,12 @@ updates:
     directory: /
     schedule: { interval: monthly }
     groups: { npm: { patterns: ["*"], update-types: [minor, patch] } }
+    ignore:
+      # The types must describe the Node version the project uses, which is 22.
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
+      # Wait until eslint-plugin-jsx-a11y supports ESLint 10; the two belong together.
+      - { dependency-name: "eslint", update-types: ["version-update:semver-major"] }
+      - { dependency-name: "@eslint/js", update-types: ["version-update:semver-major"] }
   - package-ecosystem: uv
     directory: /
     schedule: { interval: monthly }

@@ -64,6 +64,11 @@ dev = [
 ]
 docs = ["mkdocs-material>=9.5", "mkdocstrings[python]>=0.26", "ruff>=0.6"]
 
+[tool.uv]
+# FastRTC needs Gradio 5, whose last version limits pydantic and huggingface-hub. Without this,
+# updating those two moves the lock file back to an old Gradio.
+constraint-dependencies = ["gradio>=5.50"]
+
 [tool.hatch.version]
 path = "src/streamlens/_version.py"
 

@@ -10,6 +10,7 @@ import {
   splitFrame,
   toPcm16,
   type ConnectOptions,
+  type ErrorEvent,
   type Session,
 } from "../src/index.js";
 import { FakeSocket, chunk, ended, failure, output, ready } from "./fake.js";
@@ -185,6 +186,16 @@ describe("inputs", () => {
     await expect(orphan).rejects.toBeInstanceOf(SessionClosedError);
     expect(() => session.send(5)).toThrow(SessionClosedError);
   });
+});
+
+it("understands errors of servers that do not name the input", async () => {
+  const session = await connected();
+  const errors: unknown[] = [];
+  session.on("error", (error) => errors.push(error));
+  const { seq, ...older } = failure("payload_error", false) as ErrorEvent;
+  expect(seq).toBeNull();
+  FakeSocket.last.event(older);
+  expect(errors).toEqual([expect.objectContaining({ code: "payload_error", seq: undefined })]);
 });
 
 describe("reconnecting", () => {

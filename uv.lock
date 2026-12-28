@@ -15,6 +15,9 @@ resolution-markers = [
     "python_full_version < '3.11.5'",
 ]
 
+[manifest]
+constraints = [{ name = "gradio", specifier = ">=5.50" }]
+
 [[package]]
 name = "aiofiles"
 version = "24.1.0"

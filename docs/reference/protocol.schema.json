@@ -717,7 +717,6 @@
           "server_ms",
           "type",
           "error",
-          "seq",
           "fatal"
         ],
         "title": "ErrorEvent",

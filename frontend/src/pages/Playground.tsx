@@ -121,13 +121,10 @@ function Workbench({
   const active = live.state !== "idle" && live.state !== "closed";
   const playChunk = useAudioPlayer(play && active);
 
-  const release = (): void => {
+  useEffect(() => {
+    if (live.state !== "closed") return; // also reached when the server ends the session
     capture.current?.stop();
     capture.current = undefined;
-    setPreview(undefined);
-  };
-  useEffect(() => {
-    if (live.state === "closed") release(); // also when the server ends the session
   }, [live.state]);
   useEffect(
     () => () => {
@@ -148,6 +145,7 @@ function Workbench({
   const start = async (): Promise<void> => {
     setProblem(undefined);
     setPaused(false);
+    setPreview(undefined);
     let camera: MediaStream | undefined;
     try {
       // Ask for the camera first: a denied permission should not leave a session behind.
@@ -189,6 +187,12 @@ function Workbench({
       capture.current = camera
         ? await captureCamera(session, camera, settings)
         : await captureMicrophone(session);
+      if (session.state === "closed") {
+        // It ended while the device was starting, so nothing else would switch it off.
+        capture.current.stop();
+        capture.current = undefined;
+        return;
+      }
       setPreview(camera);
     } catch (error) {
       setProblem(explainMediaError(error, kind === "audio" ? "microphone" : "camera"));
@@ -376,7 +380,7 @@ function Workbench({
           {source === "manual" ? (
             <Conversation live={live} run={run} kind={kind} />
           ) : (
-            <Panes live={live} stream={stream} kind={kind} preview={preview} />
+            <Panes live={live} stream={stream} kind={kind} preview={active ? preview : undefined} />
           )}
           <Measurements live={live} />
           <Events live={live} />
