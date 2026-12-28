@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import aclosing
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +18,7 @@ from streamlens.profiling.environment import capture_environment
 from streamlens.profiling.metrics import MetricsCollector
 from streamlens.profiling.resources import ResourceSampler
 from streamlens.profiling.stats import summarize
+from streamlens.recording.recorder import snapshot_value
 from streamlens.recording.session import Frame, Session, load_session
 from streamlens.recording.store import Store
 from streamlens.replay.divergence import Comparator, Tolerance, diff_frames
@@ -215,10 +218,12 @@ async def _materialize(
             hint="Pass a recorded session, an input source, or an iterable of examples.",
         )
     items: list[InputItem] = []
-    async for item in iterate(source):
-        if limit is not None and len(items) >= limit:
-            break
-        items.append(_example(item, input_key, label_key))
+    if limit is None or limit > 0:
+        async with aclosing(iterate(source)) as stream:
+            async for item in stream:
+                items.append(_example(item, input_key, label_key))
+                if len(items) == limit:  # before asking for another one, which may be costly
+                    break
     if not items:
         raise ConfigurationError("The dataset is empty.")
     return items
@@ -239,8 +244,12 @@ async def _run(
 ) -> tuple[list[Frame], float]:
     memory, metrics = MemoryRecorder(), MetricsCollector()
     session = StreamSession(definition, config=config, sinks=[metrics, memory], executors=executors)
+    # Each run gets its own copies: a model may modify its input in place.
+    fresh: Iterator[InputItem] = (replace(i, value=snapshot_value(i.value)) for i in items)
+    source = IterableSource(fresh, kind=definition.input)
+    source.in_memory = True
     async with session:
-        await session.run(iterate(IterableSource(items, kind=definition.input)))
+        await session.run(iterate(source))
         seconds = session.elapsed
     return memory.ordered(), seconds
 

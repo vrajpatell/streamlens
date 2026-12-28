@@ -46,6 +46,18 @@ it("exchanges JSON and streams text", async () => {
   await words.close();
 });
 
+it("settles predictions that the server samples out or cannot read", async () => {
+  const session = await client.connect({ stream: "every_other" });
+  expect((await session.predict("a")).payload).toBe("a");
+  await expect(session.predict("b")).rejects.toMatchObject({
+    code: "dropped",
+    message: "Input was dropped: sampled_out.",
+  });
+  const huge = "x".repeat(9 * 1024 * 1024);
+  await expect(session.predict(huge)).rejects.toMatchObject({ code: "payload_too_large", seq: 2 });
+  await session.close();
+});
+
 it("cancels a running prediction", async () => {
   const session = await client.connect({ stream: "word-stream" });
   const controller = new AbortController();

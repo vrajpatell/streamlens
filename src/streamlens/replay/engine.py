@@ -31,6 +31,11 @@ class MemoryRecorder(EventSink):
     def __init__(self, *, keep_inputs: bool = False) -> None:
         self.frames: list[Frame] = []
         self._keep_inputs = keep_inputs
+        self._inputs: dict[int, Any] = {}
+
+    async def on_input(self, item: WorkItem) -> None:
+        if self._keep_inputs:
+            self._inputs[item.seq] = snapshot_value(item.value)
 
     async def on_dropped(self, item: WorkItem, reason: str) -> None:
         record = FrameRecord(
@@ -56,9 +61,7 @@ class MemoryRecorder(EventSink):
         self._add(item, record, snapshot_value(result.output))
 
     def _add(self, item: WorkItem, record: FrameRecord, output: Any) -> None:
-        self.frames.append(
-            Frame(record, input=item.value if self._keep_inputs else None, output=output)
-        )
+        self.frames.append(Frame(record, input=self._inputs.pop(item.seq, None), output=output))
 
     def ordered(self) -> list[Frame]:
         # Drops are reported when they happen, which may precede older results.

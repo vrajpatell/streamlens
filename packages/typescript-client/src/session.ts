@@ -180,7 +180,10 @@ export class Session {
     return this.#input(header, toPcm16(samples), options);
   }
 
-  /** Send data and wait for its result. Rejects when the prediction fails or is dropped. */
+  /**
+   * Send data and wait for its result. Rejects when the prediction fails, and when the server
+   * drops, samples out, or cannot read the input.
+   */
   predict(data: unknown, options: PredictOptions = {}): Promise<Prediction> {
     const { onPartial, signal } = options;
     signal?.throwIfAborted();
@@ -192,6 +195,11 @@ export class Session {
     };
     const subscriptions = [
       this.on("prediction", (event) => {
+        if (event.seq > seq) {
+          // Results arrive in input order, so the server discarded ours for a slow connection.
+          const message = "The result was not delivered because the connection is too slow.";
+          reject(new ServerError({ code: "undelivered", message }));
+        }
         if (event.seq !== seq) return;
         if (event.status === "ok") resolve(event);
         else {
@@ -207,6 +215,9 @@ export class Session {
         reject(
           new ServerError({ code: "dropped", message: `Input was dropped: ${event.reason}.` }),
         );
+      }),
+      this.on("error", (error) => {
+        if (error instanceof ServerError && error.seq === seq) reject(error);
       }),
       this.on("closed", ({ error }) => reject(error ?? new SessionClosedError())),
     ];
@@ -402,7 +413,7 @@ export class Session {
         this.#emit("latency", { roundTripMs: now() - event.client_ts });
         break;
       case "error": {
-        const error = new ServerError(event.error);
+        const error = new ServerError(event.error, event.seq ?? undefined);
         if (event.fatal) this.#finish(undefined, error);
         else this.#emit("error", error);
         break;

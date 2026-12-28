@@ -34,7 +34,7 @@ class Job(BaseModel):
 class JobRunner:
     def __init__(self) -> None:
         self.jobs: OrderedDict[str, Job] = OrderedDict()
-        self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._tasks: dict[str, asyncio.Task[Any]] = {}
 
     def submit(
         self,
@@ -48,24 +48,26 @@ class JobRunner:
             )
         job = Job(id=new_id("j-"), kind=kind, created_at=utc_now(), total=total)
         self.jobs[job.id] = job
-        while len(self.jobs) > MAX_KEPT:
-            oldest = next(iter(self.jobs))
-            if oldest in self._tasks:
-                break
-            self.jobs.popitem(last=False)
 
-        async def run() -> None:
-            try:
-                job.result = await work(job)
-                job.status = "succeeded"
-            except asyncio.CancelledError:
+        async def run() -> Any:
+            return await work(job)
+
+        # A callback, because a task cancelled before its first step never runs any of its code.
+        def finished(task: asyncio.Task[Any]) -> None:
+            self._tasks.pop(job.id, None)
+            if task.cancelled():
                 job.status = "cancelled"
-            except Exception as exc:
+            elif (exc := task.exception()) is not None:
                 job.status, job.error = "failed", error_info(exc)
-            finally:
-                self._tasks.pop(job.id, None)
+            else:
+                job.status, job.result = "succeeded", task.result()
 
-        self._tasks[job.id] = asyncio.create_task(run(), name=f"streamlens-job-{job.id}")
+        task = asyncio.create_task(run(), name=f"streamlens-job-{job.id}")
+        self._tasks[job.id] = task
+        task.add_done_callback(finished)
+        removable = [key for key in self.jobs if key not in self._tasks]
+        for key in removable[: max(0, len(self.jobs) - MAX_KEPT)]:
+            del self.jobs[key]
         return job
 
     def cancel(self, job_id: str) -> None:

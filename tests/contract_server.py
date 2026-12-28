@@ -22,6 +22,10 @@ def main() -> None:
         def echo(value: Any) -> Any:
             return value
 
+        @app.stream(input="json", output="json", sample_every=2)
+        def every_other(value: Any) -> Any:
+            return value
+
         @app.stream(input="json", output="json")
         def fail(value: Any) -> Any:
             raise ValueError("no")

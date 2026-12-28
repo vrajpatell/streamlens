@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import dataclasses
 import queue
 import threading
@@ -35,12 +36,20 @@ _TOUCH_SECONDS = 5.0
 
 
 def snapshot_value(value: Any) -> Any:
-    """Copy mutable arrays so later in-place edits by user code cannot alter the record."""
-    if isinstance(value, np.ndarray):
+    """Copy a value so later in-place edits by user code cannot alter it.
+
+    Objects that cannot be copied, such as open files, are returned unchanged.
+    """
+    if value is None or isinstance(value, (str, bytes, int, float)):
+        return value
+    if isinstance(value, np.ndarray) and not value.dtype.hasobject:
         return value.copy()
     if isinstance(value, AudioChunk):
         return AudioChunk(value.samples.copy(), value.sample_rate)
-    return value
+    try:
+        return copy.deepcopy(value)
+    except Exception:
+        return value
 
 
 class Recorder(EventSink):
@@ -131,13 +140,19 @@ class Recorder(EventSink):
         self._raise_error()
 
     async def on_input(self, item: WorkItem) -> None:
-        await self._put(("input", item, snapshot_value(item.value)))
+        # The writer thread runs later, when the processor may have changed any of these in place.
+        detail = tuple(map(snapshot_value, (item.value, item.label, item.meta)))
+        await self._put(("input", item, detail))
 
     async def on_dropped(self, item: WorkItem, reason: str) -> None:
         await self._put(("dropped", item, reason))
 
     async def on_result(self, item: WorkItem, result: ItemResult) -> None:
-        copied = dataclasses.replace(result, output=snapshot_value(result.output))
+        copied = dataclasses.replace(
+            result,
+            output=snapshot_value(result.output),
+            annotations=snapshot_value(result.annotations),
+        )
         await self._put(("result", item, copied))
 
     async def on_close(self, session: StreamSession) -> None:
@@ -251,21 +266,22 @@ class Recorder(EventSink):
         record = self.record
         assert record is not None
         if action == "input":
-            ref = item.meta.get("_input_ref")
+            value, label, meta = detail
+            ref = meta.get("_input_ref")
             frame = FrameRecord(
                 seq=item.seq,
                 trace_id=item.trace_id,
                 timestamp=item.timestamp,
-                label=to_jsonable(item.label),
-                input_digest=digest(detail),
-                meta={k: to_jsonable(v) for k, v in item.meta.items() if not k.startswith("_")},
+                label=to_jsonable(label),
+                input_digest=digest(value),
+                meta={k: to_jsonable(v) for k, v in meta.items() if not k.startswith("_")},
             )
             if record.inputs_recorded:
-                payload_kind = _payload_kind(detail)
+                payload_kind = _payload_kind(value)
                 frame.input = (
                     ref
                     if isinstance(ref, PayloadRef)
-                    else self.store.put_payload(payload_kind, detail, item.encoded)
+                    else self.store.put_payload(payload_kind, value, item.encoded)
                 )
             self._frames += 1
             pending[item.seq] = dirty[item.seq] = frame

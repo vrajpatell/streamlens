@@ -34,13 +34,14 @@ assert report.first_divergence.seq == 120
 The replay feeds the stored inputs, in order, to the new function. Digests of every input prove
 that both versions saw the same data.
 
-Three verdicts are possible:
+Four verdicts are possible:
 
 | Verdict | Meaning |
 |---|---|
 | `match` | No output changed beyond the tolerances, and speed is similar |
 | `changed` | Outputs differ, but nothing shows that they became worse |
 | `regression` | New errors, more dropped frames, clearly slower, or less accurate on labelled data |
+| `inconclusive` | No frame has an outcome in both runs, so nothing was compared |
 
 StreamLens says *regression* here because the generated scene is labelled. Without labels a
 different answer may be a better one, so the verdict would be *changed*.

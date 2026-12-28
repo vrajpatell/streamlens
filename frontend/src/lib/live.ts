@@ -1,4 +1,5 @@
 import {
+  ServerError,
   StreamLens,
   type ConnectOptions,
   type EndedEvent,
@@ -125,10 +126,17 @@ export class LiveRun {
     session.on("metrics", (metrics) => this.#update({ metrics }));
     session.on("latency", ({ roundTripMs }) => this.#update({ roundTripMs }));
     session.on("dropped", (event) => {
-      this.#log("dropped", `Dropped: ${event.reason}`, event.seq);
+      // Sampling is a setting, not a problem, and could fill the log many times a second.
+      if (event.reason !== "sampled_out") {
+        this.#log("dropped", `Dropped: ${event.reason}`, event.seq);
+      }
       this.#turn(event.seq, { status: "cancelled" });
     });
-    session.on("error", (error) => this.#log("error", error.message));
+    session.on("error", (error) => {
+      const seq = error instanceof ServerError ? error.seq : undefined;
+      this.#log("error", error.message, seq);
+      if (seq !== undefined) this.#turn(seq, { status: "error" });
+    });
     session.on("partial", (event) => {
       const turn = this.#snapshot.turns.find((t) => t.seq === event.seq);
       if (!turn) return;

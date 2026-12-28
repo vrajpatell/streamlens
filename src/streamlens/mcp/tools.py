@@ -142,7 +142,7 @@ class Inspector:
                     "median_latency_ratio": report.latency.median_ratio if report.latency else None,
                 }
             )
-        order = {"regression": 0, "changed": 1, "match": 2}
+        order = {"regression": 0, "inconclusive": 1, "changed": 2, "match": 3}
         rows.sort(key=lambda row: order[str(row["verdict"])])
         return {
             "baseline": source.id,

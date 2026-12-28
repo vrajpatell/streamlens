@@ -170,3 +170,72 @@ def test_divergent_ranges_are_compact(tmp_path: Path) -> None:
     report = base.replay(lambda v: -1 if v in wrong else v).report
     assert report.divergent_ranges == [(0, 0), (3, 5), (9, 9)]
     assert sum(b - a + 1 for a, b in report.divergent_ranges) == report.divergent
+
+
+# -- regressions found by the audit of December 2026 -------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("base", "cand"),
+    [([], []), ([0, 1], [2, 3]), ([0], [])],
+    ids=["empty", "no overlap", "nothing replayed"],
+)
+def test_comparing_nothing_is_not_a_match(base: list[int], cand: list[int]) -> None:
+    report = diff_frames([frame(i) for i in base], [frame(i) for i in cand], kind="json")
+    assert (report.compared, report.verdict) == (0, "inconclusive")
+    assert "nothing to compare" in report.reasons[0]
+
+
+def test_more_drops_stay_a_regression_when_nothing_can_be_compared() -> None:
+    report = diff_frames([frame(0)], [frame(0, status="dropped")], kind="json")
+    assert (report.compared, report.verdict) == (0, "regression")
+
+
+BOXED = {**CAT, "box": BOX}
+FAR = {"xmin": 50, "ymin": 50, "xmax": 60, "ymax": 60}
+
+
+@pytest.mark.parametrize("others", [0, 1])
+def test_losing_or_gaining_a_box_is_a_difference(others: int) -> None:
+    rest = [{"label": "dog", "score": 0.1, "box": FAR}] * others
+    for a, b, text in ((BOXED, CAT, "lost its box"), (CAT, BOXED, "gained a box"),
+                       (BOXED, {**CAT, "box": None}, "lost its box")):  # fmt: skip
+        difference, _ = compare_outputs("predictions", [a, *rest], [b, *rest])
+        assert difference is not None and difference.kind == "box" and text in difference.message
+    assert compare_outputs("predictions", [{**CAT, "box": None}], [CAT])[0] is None
+
+
+def test_the_largest_change_is_found_behind_the_first_one() -> None:
+    difference, delta = compare_outputs("json", {"a": 1, "b": [1, 1]}, {"a": 2, "b": [1, 100]})
+    assert difference is not None and difference.message.startswith("$.a:")
+    assert delta == 99
+    assert compare_outputs("json", {"a": 1, "b": 1}, {"b": 9})[1] == 8
+
+    second = {**CAT, "box": FAR}
+    difference, delta = compare_outputs(
+        "predictions", [BOXED, second], [{**BOXED, "score": 0.8}, {**second, "score": 0.1}]
+    )
+    assert difference is not None and "0.1000" in difference.message
+    assert delta == pytest.approx(0.8)
+
+
+def test_a_missing_detection_does_not_take_the_partner_of_another() -> None:
+    weak = {**CAT, "score": 0.3, "box": FAR}
+    difference, delta = compare_outputs("predictions", [BOXED, weak], [weak])
+    assert difference is not None and difference.message == "detection 'cat' disappeared"
+    assert delta == 0  # the far box kept its score; the missing one has none
+
+
+@pytest.mark.parametrize("status", ["dropped", "error"])
+def test_ranges_exclude_frames_that_did_not_diverge(status: str) -> None:
+    base = [frame(0), frame(1), frame(2, status=status), frame(3), frame(4), frame(8)]
+    cand = [frame(0, 2), frame(1, 2), frame(2, status=status), frame(3, 2), frame(5), frame(8, 2)]
+    report = diff_frames(base, cand, kind="json")
+    assert report.divergent == 4
+    assert report.divergent_ranges == [(0, 1), (3, 3), (8, 8)]
+
+
+def test_numbers_that_neither_run_has_do_not_split_a_range() -> None:
+    sampled = range(0, 10, 2)
+    report = diff_frames([frame(i) for i in sampled], [frame(i, 2) for i in sampled], kind="json")
+    assert report.divergent_ranges == [(0, 8)]

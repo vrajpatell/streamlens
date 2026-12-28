@@ -124,11 +124,18 @@ def _compare_predictions(
             ),
             delta,
         )
-    if "box" in first and "box" in second:
-        overlap = _iou(first["box"], second["box"])
-        if overlap < tol.box_iou:
-            return Difference("box", f"box of '{first['label']}' moved (IoU {overlap:.2f})"), delta
-    return None, delta
+    return _box_change(first, second, tol), delta
+
+
+def _box_change(first: dict[str, Any], second: dict[str, Any], tol: Tolerance) -> Difference | None:
+    a, b = first.get("box"), second.get("box")
+    if (a is None) != (b is None):
+        change = "gained a box" if a is None else "lost its box"
+        return Difference("box", f"'{first['label']}' {change}")
+    overlap = _iou(a, b)
+    if overlap < tol.box_iou:
+        return Difference("box", f"box of '{first['label']}' moved (IoU {overlap:.2f})")
+    return None
 
 
 def _top(predictions: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -147,28 +154,44 @@ def _score_delta(first: dict[str, Any], second: dict[str, Any]) -> float | None:
 def _compare_detections(
     baseline: list[dict[str, Any]], candidate: list[dict[str, Any]], tol: Tolerance
 ) -> tuple[Difference | None, float | None]:
-    """Greedily match detections of the same label by overlap."""
-    remaining = list(candidate)
+    """Match detections of the same label, best overlap first, and check every pair."""
+    overlaps = {
+        (i, j): _iou(expected.get("box"), found.get("box"))
+        for i, expected in enumerate(baseline)
+        for j, found in enumerate(candidate)
+        if expected["label"] == found["label"]
+    }
+    pairs: dict[int, int] = {}
+    taken: set[int] = set()
+    for i, j in sorted(overlaps, key=lambda pair: -overlaps[pair]):
+        if i not in pairs and j not in taken:
+            pairs[i] = j
+            taken.add(j)
+
+    differences: list[Difference] = []
     largest: float | None = None
-    for expected in baseline:
-        same = [p for p in remaining if p["label"] == expected["label"]]
-        best = max(same, key=lambda p: _iou(expected.get("box"), p.get("box")), default=None)
-        if best is None:
-            return Difference("label", f"detection '{expected['label']}' disappeared"), largest
-        remaining.remove(best)
-        overlap = _iou(expected.get("box"), best.get("box"))
-        if overlap < tol.box_iou:
-            return Difference("box", f"'{expected['label']}' moved (IoU {overlap:.2f})"), largest
-        delta = _score_delta(expected, best)
+    for i, expected in enumerate(baseline):
+        if i not in pairs:
+            differences.append(Difference("label", f"detection '{expected['label']}' disappeared"))
+            continue
+        found = candidate[pairs[i]]
+        moved = _box_change(expected, found, tol)
+        if moved is not None:
+            differences.append(moved)
+        if overlaps[i, pairs[i]] == 0 and expected.get("box") and found.get("box"):
+            continue  # boxes that do not touch are different objects; their scores are unrelated
+        delta = _score_delta(expected, found)
         if delta is not None:
             largest = max(largest or 0.0, delta)
             if delta > tol.confidence:
-                return Difference(
-                    "confidence", f"score of '{expected['label']}' changed by {delta:.4f}", delta
-                ), largest
-    if remaining:
-        return Difference("label", f"detection '{remaining[0]['label']}' appeared"), largest
-    return None, largest
+                message = f"score of '{expected['label']}' changed by {delta:.4f}"
+                differences.append(Difference("confidence", message, delta))
+    differences += [
+        Difference("label", f"detection '{found['label']}' appeared")
+        for j, found in enumerate(candidate)
+        if j not in taken
+    ]
+    return next(iter(differences), None), largest
 
 
 def _corners(box: Any) -> tuple[float, float, float, float] | None:
@@ -230,6 +253,7 @@ def _compare_text(baseline: str, candidate: str) -> Difference | None:
 
 
 def _compare_json(a: Any, b: Any, tol: Tolerance, path: str, deltas: list[float]) -> str | None:
+    """Describe the first difference, and collect the size of all numeric ones in ``deltas``."""
     numbers = (int, float)
     if (
         isinstance(a, numbers)
@@ -242,18 +266,19 @@ def _compare_json(a: Any, b: Any, tol: Tolerance, path: str, deltas: list[float]
         return None if close else f"{path}: {a!r} became {b!r}"
     if type(a) is not type(b):
         return f"{path}: {type(a).__name__} became {type(b).__name__}"
+    problems: list[str | None] = []
     if isinstance(a, dict):
         if a.keys() != b.keys():
             changed = sorted(map(str, a.keys() ^ b.keys()))
-            return f"{path}: keys changed ({', '.join(changed[:5])})"
-        problems = (_compare_json(a[k], b[k], tol, f"{path}.{k}", deltas) for k in a)
+            problems.append(f"{path}: keys changed ({', '.join(changed[:5])})")
+        problems += [_compare_json(a[k], b[k], tol, f"{path}.{k}", deltas) for k in a if k in b]
     elif isinstance(a, list):
         if len(a) != len(b):
             return f"{path}: length {len(a)} became {len(b)}"
-        problems = (
+        problems += [
             _compare_json(x, y, tol, f"{path}[{i}]", deltas)
             for i, (x, y) in enumerate(zip(a, b, strict=True))
-        )
+        ]
     else:
         return None if a == b else f"{path}: {a!r} became {b!r}"
     return next((problem for problem in problems if problem), None)
@@ -330,6 +355,8 @@ def diff_frames(
     labelled = {"baseline": [0, 0], "candidate": [0, 0]}
 
     for first, second in _pair(baseline, candidate):
+        # Any frame in between that did not diverge, compared or not, ends a range.
+        continues, previous, previous_diverged = previous_diverged, previous_seq, False
         # Accuracy is compared on the same frames. Drops are reported on their own.
         answered = all(frame is not None and frame.status != "dropped" for frame in (first, second))
         for frame, durations, side in (
@@ -368,8 +395,6 @@ def diff_frames(
             report.skipped += 1  # reported separately; there is no output to compare
             continue
         report.compared += 1
-        continues, previous = previous_diverged, previous_seq
-        previous_diverged, previous_seq = False, first.seq
         if second.status != "ok":
             report.new_errors += 1
             reason = second.error.message if second.error else second.status
@@ -387,7 +412,7 @@ def diff_frames(
         if difference is None:
             continue
         report.divergent += 1
-        previous_diverged = True
+        previous_diverged, previous_seq = True, first.seq
         ranges = report.divergent_ranges
         if continues and ranges and ranges[-1][1] == previous:
             ranges[-1] = (ranges[-1][0], first.seq)
@@ -438,6 +463,8 @@ def _judge(report: RegressionReport) -> None:
     """Derive a verdict. A changed output is only a regression if it is demonstrably worse."""
     reasons = report.reasons
     worse = False
+    if not report.compared:
+        reasons.append("no frame has an outcome in both runs, so there was nothing to compare")
     if report.first_divergence is not None:
         reasons.append(
             f"{report.divergent} of {report.compared} outputs differ, first at frame "
@@ -466,7 +493,12 @@ def _judge(report: RegressionReport) -> None:
         reasons.append(
             f"{report.input_mismatches} inputs were not identical, so the comparison is unreliable"
         )
-    report.verdict = "regression" if worse else "changed" if report.divergent else "match"
+    if worse:
+        report.verdict = "regression"
+    elif not report.compared:
+        report.verdict = "inconclusive"
+    else:
+        report.verdict = "changed" if report.divergent else "match"
 
 
 def _preview(value: Any) -> Any:

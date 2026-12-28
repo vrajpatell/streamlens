@@ -32,7 +32,7 @@ only the comparison.
 
 ```python
 report = result.report
-report.verdict  # "match", "changed", or "regression"
+report.verdict  # "match", "changed", "regression", or "inconclusive"
 report.reasons  # why, in words
 report.first_divergence  # frame, kind of difference, both outputs
 report.divergent_ranges  # [(120, 299)]

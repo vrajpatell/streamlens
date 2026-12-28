@@ -169,8 +169,19 @@ describe("inputs", () => {
     await expect(aborted).rejects.toMatchObject({ name: "AbortError" });
     expect(FakeSocket.last.sent.at(-1)).toEqual({ type: "control", action: "cancel" });
 
+    const unreadable = session.predict("?");
+    FakeSocket.last.event({ ...failure("payload_error", false, 0) });
+    FakeSocket.last.event({ ...failure("payload_error", false, 3) });
+    await expect(unreadable).rejects.toMatchObject({ code: "payload_error", seq: 3 });
+
+    const skipped = session.predict("a");
+    const next = session.predict("b");
+    FakeSocket.last.event({ ...output(4, 5) }); // the result of input 4 was discarded
+    await expect(skipped).rejects.toMatchObject({ code: "undelivered" });
+    expect((await next).seq).toBe(5);
+
     const orphan = session.predict(4);
-    FakeSocket.last.event({ ...ended(3) });
+    FakeSocket.last.event({ ...ended(5) });
     await expect(orphan).rejects.toBeInstanceOf(SessionClosedError);
     expect(() => session.send(5)).toThrow(SessionClosedError);
   });
