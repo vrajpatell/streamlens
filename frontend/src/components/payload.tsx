@@ -1,5 +1,5 @@
 import type { Media } from "@streamlens/client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { PayloadRef } from "../generated/api";
 import { api, mediaPath, url } from "../lib/api";
 import { useLoad } from "../lib/hooks";
@@ -121,31 +121,29 @@ export function RecordedPayload({
 
 /** Plays live audio output, one chunk after the other. */
 export function useAudioPlayer(enabled: boolean): (media: Media, sampleRate: number) => void {
-  const [state] = useState(() => ({ context: undefined as AudioContext | undefined, next: 0 }));
+  const output = useRef<{ context: AudioContext; next: number }>(undefined);
   useEffect(() => {
     if (!enabled) return;
-    state.context = new AudioContext();
-    state.next = 0;
+    const context = new AudioContext();
+    output.current = { context, next: 0 };
     return () => {
-      void state.context?.close();
-      state.context = undefined;
+      void context.close();
+      output.current = undefined;
     };
-  }, [enabled, state]);
-  return useMemo(
-    () => (media, sampleRate) => {
-      const { context } = state;
-      if (!context || media.data.length < 2) return;
-      const view = new DataView(media.data.buffer, media.data.byteOffset, media.data.byteLength);
-      const buffer = context.createBuffer(1, Math.floor(view.byteLength / 2), sampleRate);
-      const channel = buffer.getChannelData(0);
-      for (let i = 0; i < channel.length; i++) channel[i] = view.getInt16(i * 2, true) / 32768;
-      const source = context.createBufferSource();
-      source.buffer = buffer;
-      source.connect(context.destination);
-      state.next = Math.max(state.next, context.currentTime);
-      source.start(state.next);
-      state.next += buffer.duration;
-    },
-    [state],
-  );
+  }, [enabled]);
+  return useCallback((media, sampleRate) => {
+    const playing = output.current;
+    const context = playing?.context;
+    if (!playing || !context || media.data.length < 2) return;
+    const view = new DataView(media.data.buffer, media.data.byteOffset, media.data.byteLength);
+    const buffer = context.createBuffer(1, Math.floor(view.byteLength / 2), sampleRate);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < channel.length; i++) channel[i] = view.getInt16(i * 2, true) / 32768;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    const start = Math.max(playing.next, context.currentTime);
+    source.start(start);
+    playing.next = start + buffer.duration;
+  }, []);
 }

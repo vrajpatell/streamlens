@@ -5,8 +5,9 @@ import { App } from "../src/App";
 import { LineChart } from "../src/components/charts";
 import { FrameStrip } from "../src/components/timeline";
 import { Value } from "../src/components/payload";
-import type { ComparisonReport, ModelResult } from "../src/generated/api";
-import { useLoad } from "../src/lib/hooks";
+import type { ComparisonReport, Job, ModelResult } from "../src/generated/api";
+import { api } from "../src/lib/api";
+import { useJob, useLoad } from "../src/lib/hooks";
 import { Result } from "../src/pages/Compare";
 
 const format = (v: number | null): string => (v === null ? "none" : `${v} ms`);
@@ -140,5 +141,37 @@ describe("App", () => {
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent("needs an access token"),
     );
+  });
+});
+
+describe("useJob", () => {
+  it("polls until the job ends and reports that once", async () => {
+    vi.useFakeTimers();
+    const job = { id: "j-1", kind: "replay", created_at: "", done: 0 } as const;
+    const request = vi
+      .spyOn(api, "job")
+      .mockResolvedValueOnce({ ...job, status: "running" } as Job)
+      .mockResolvedValue({ ...job, status: "succeeded" } as Job);
+    const done = vi.fn<(status: string) => void>();
+    const Watch = ({ label }: { label: string }) => (
+      <p>
+        {label} {useJob("j-1", (finished) => done(finished.status))?.status}
+      </p>
+    );
+    try {
+      const { rerender } = render(<Watch label="a" />);
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(screen.getByText("a running")).toBeVisible();
+      expect(done).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      rerender(<Watch label="b" />);
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      expect(screen.getByText("b succeeded")).toBeVisible();
+      expect(done.mock.calls).toEqual([["succeeded"]]);
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+      request.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
