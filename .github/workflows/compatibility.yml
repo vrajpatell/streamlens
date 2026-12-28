@@ -9,4 +9,6 @@ permissions: { contents: read }
 
 jobs:
   ci:
+    # As much as ci.yml asks for. With less, GitHub refuses to start the run.
+    permissions: { actions: read, contents: read }
     uses: ./.github/workflows/ci.yml
