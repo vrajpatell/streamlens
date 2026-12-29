@@ -138,6 +138,16 @@ test("stream the microphone", async ({ page }) => {
   await page.getByRole("button", { name: "Stop" }).click();
 });
 
+test("feed two streams from one microphone", async ({ page }) => {
+  await page.goto("/#/playground?stream=audio-meter");
+  await page.getByLabel("Source").selectOption("Microphone");
+  await page.getByLabel("Compare with").selectOption("chunk_length");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText(/of the last [1-9]\d* inputs that both answered/)).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText("Stopped")).toBeVisible();
+});
+
 test("play back an audio stream", async ({ page }) => {
   await page.goto("/#/playground?stream=echo_audio");
   await page.getByLabel("Play the output").check();

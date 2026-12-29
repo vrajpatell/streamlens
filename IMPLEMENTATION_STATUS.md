@@ -22,12 +22,12 @@ For the design see [docs/architecture.md](docs/architecture.md); for the reasons
 
 | Check | Result |
 |---|---|
-| pytest, Python 3.12 | 456 passed, 11 modules or tests skipped because of missing packages |
+| pytest, Python 3.12 | 460 passed, 11 modules or tests skipped because of missing packages |
 | pytest, Python 3.13 with Gradio 6 | 437 passed, 9 skipped because of missing packages |
 | Integration suites with Transformers, Hub, Datasets, ONNX, Trackio, Gradio 5, FastRTC | 49 passed |
 | ONNX and Hub suites with real packages, Python 3.13 | 14 passed |
 | Vitest: dashboard / client | 25 / 36 passed |
-| Playwright, Chromium, three viewports, light and dark | 54 passed |
+| Playwright, Chromium, three viewports, light and dark | 55 passed |
 | Ruff, mypy strict, ESLint, Prettier, `tsc`, generated types | clean |
 | Documentation build, strict | clean |
 | Wheel in clean environments: core only and `[ui]` | works |
@@ -107,6 +107,11 @@ Each has a regression test.
 - `compare(limit=n)` read one example more than `n`.
 - The `ci-passed` check succeeded although matrix jobs had failed, whenever another job of the matrix
   never got a machine. It now checks every job of the run.
+
+### Found while adding real models
+
+- A camera sent to a stream declared as `input="image"` or `"video"` was recorded with its raw images
+  although the person had not agreed. Consent is now needed for all live images and audio.
 
 ## Known limits
 

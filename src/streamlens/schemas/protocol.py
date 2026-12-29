@@ -56,7 +56,7 @@ class SourceSpec(_ClientModel):
 
 class RecordSpec(_ClientModel):
     name: str = Field(min_length=1, max_length=200)
-    #: The person being recorded agreed that raw camera or microphone data is stored.
+    #: The person being recorded agreed that raw images or audio are stored.
     consent: bool = False
 
 

@@ -17,7 +17,7 @@ import numpy as np
 
 from streamlens.config import RuntimeConfig
 from streamlens.core.processor import StreamDefinition, describe_stages, describe_target
-from streamlens.core.types import LIVE_KINDS, AudioChunk
+from streamlens.core.types import AudioChunk
 from streamlens.errors import ConfigurationError, ConsentRequiredError, RecordingError
 from streamlens.outputs.codec import digest
 from streamlens.outputs.normalize import to_jsonable
@@ -92,8 +92,12 @@ class Recorder(EventSink):
         self._frames = 0
 
     def _resolve_consent(self, definition: StreamDefinition) -> bool:
-        """Decide whether raw inputs may be stored; live devices need explicit consent."""
-        live = definition.input in LIVE_KINDS and self._kind == "live"
+        """Decide whether raw inputs may be stored; live images and audio need explicit consent.
+
+        The declared input kind does not matter: a client can also send its camera or a private
+        video to a stream with ``input="image"``.
+        """
+        live = self._kind == "live" and definition.payload_kind in ("image", "audio")
         if live and not self._consent:
             if self._record_inputs:
                 raise ConsentRequiredError(

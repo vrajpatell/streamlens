@@ -199,8 +199,8 @@ export function showPreview(holder: HTMLElement, video: HTMLVideoElement): () =>
   return () => video.remove();
 }
 
-/** Send microphone audio in chunks of `chunkMs`. */
-export async function captureMicrophone(session: Session, chunkMs = 100): Promise<Capture> {
+/** Send microphone audio in chunks of `chunkMs`; several sessions get the same chunks. */
+export async function captureMicrophone(sessions: Session[], chunkMs = 100): Promise<Capture> {
   const stream = await devices().getUserMedia({ audio: true });
   const context = new AudioContext();
   await context.audioWorklet.addModule(`${base()}/recorder-worklet.js`);
@@ -212,7 +212,9 @@ export async function captureMicrophone(session: Session, chunkMs = 100): Promis
     processorOptions: { chunkSize },
   });
   recorder.port.onmessage = (event: MessageEvent<Float32Array>) => {
-    if (session.state === "open") session.sendAudio(event.data, context.sampleRate);
+    for (const session of sessions) {
+      if (session.state === "open") session.sendAudio(event.data, context.sampleRate);
+    }
   };
   context.createMediaStreamSource(stream).connect(recorder);
   return {

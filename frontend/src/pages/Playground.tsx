@@ -225,8 +225,7 @@ function Workbench({
       await stop(); // one of two runs alone would not be the comparison that was asked for
       return;
     }
-    const first = sessions[0];
-    if (!first || (source !== "device" && source !== "video")) return;
+    if (source !== "device" && source !== "video") return;
     try {
       let started: Capture;
       if (source === "video") {
@@ -240,7 +239,7 @@ function Workbench({
           });
         started = file;
       } else if (camera) started = await captureCamera(sessions, camera, settings);
-      else started = await captureMicrophone(first);
+      else started = await captureMicrophone(sessions);
       if (sessions.every((s) => s.state === "closed")) {
         // They ended while the device was starting, so nothing else would switch it off.
         started.stop();
