@@ -13,6 +13,7 @@
 | [`09_gradio_app.py`](09_gradio_app.py) | `[gradio]` | Panels inside an existing FastAPI application |
 | [`10_webrtc.py`](10_webrtc.py) | `[webrtc]` | Camera over WebRTC with FastRTC |
 | [`11_mcp_agent.py`](11_mcp_agent.py) | `[mcp]` | An agent investigating a regression |
+| [`12_object_detection.py`](12_object_detection.py) | `[ui,onnx]` | A real detector next to its 8-bit version, on a camera or video file |
 | [`plugins/`](plugins/README.md) | - | Three installable plugins |
 | [`space/`](space/README.md) | - | Files for a Hugging Face Space |
 | [`typescript-client/`](typescript-client/README.md) | Node.js | The TypeScript client |

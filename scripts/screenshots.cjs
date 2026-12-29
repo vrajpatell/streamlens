@@ -24,7 +24,7 @@ async function main() {
     if (colorScheme === "light") continue;
     await page.goto(`${base}/#/playground`);
     await page.getByRole("button", { name: "Start" }).click();
-    await page.waitForTimeout(4000);
+    await page.waitForTimeout(5000); // the scene changes its shape every two seconds
     await shot("playground");
     await page.goto(`${base}/#/compare`);
     await page.getByRole("button", { name: "Compare", exact: true }).click();

@@ -53,6 +53,82 @@ test("record the camera only with consent, then inspect it", async ({ page }) =>
   await expect(page.getByRole("img", { name: /input of frame/ })).toBeVisible();
 });
 
+/** A second of moving shapes, recorded by the browser itself. */
+const recordClip = (page: Page): Promise<number[]> =>
+  page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [320, 240];
+    const context = canvas.getContext("2d");
+    let x = 60;
+    const timer = setInterval(() => {
+      if (!context) return;
+      context.fillStyle = "#202020";
+      context.fillRect(0, 0, 320, 240);
+      context.fillStyle = "#e0e0e0";
+      context.fillRect(x++, 80, 80, 80);
+    }, 20);
+    const recorder = new MediaRecorder(canvas.captureStream(25), { mimeType: "video/webm" });
+    const parts: Blob[] = [];
+    recorder.ondataavailable = (event) => parts.push(event.data);
+    const stopped = new Promise((resolve) => (recorder.onstop = resolve));
+    recorder.start();
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    recorder.stop();
+    await stopped;
+    clearInterval(timer);
+    return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
+  });
+
+test("compare two streams side by side on a video file", async ({ page }) => {
+  await page.goto("/#/playground?stream=shapes-baseline");
+  const clip = Buffer.from(await recordClip(page));
+  await page.getByLabel("Source").selectOption("Video file");
+  await expect(page.getByRole("button", { name: "Start" })).toBeDisabled();
+  await page
+    .getByLabel("File", { exact: true })
+    .setInputFiles({ name: "clip.webm", mimeType: "video/webm", buffer: clip });
+  await page.getByLabel("Compare with").selectOption("shapes-candidate");
+  await page.getByLabel("Frames per second").fill("10");
+  await page.getByLabel("Record this session").check();
+  await page.getByLabel("Store the raw images").check();
+  await page.getByLabel("Session name").fill("clip");
+  await page.getByRole("button", { name: "Start" }).click();
+  // The run ends by itself after the last frame, without losing one.
+  await expect(page.getByText("Stopped")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "shapes-candidate" })).toBeVisible();
+  await expect(page.getByText(/Same labels on (\d+) of the last \1 inputs/)).toBeVisible();
+  await expect(page.getByRole("row", { name: /Dropped/ })).toContainText("0.0%");
+  await page.getByRole("link", { name: "Compare both recordings frame by frame" }).click();
+  await expect(page.getByRole("heading", { name: "Verdict: match" })).toBeVisible();
+  await expect(page.getByLabel("Replayed run")).toHaveValue(/./);
+  await expect(page.getByRole("img", { name: "Boxes: square" })).toHaveCount(2);
+});
+
+test("a file that is no video is refused", async ({ page }) => {
+  await page.goto("/#/playground?stream=shapes-baseline");
+  await page.getByLabel("Source").selectOption("Video file");
+  await page
+    .getByLabel("File", { exact: true })
+    .setInputFiles({ name: "notes.mp4", mimeType: "video/mp4", buffer: Buffer.from("no video") });
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText(/This browser cannot read notes\.mp4/)).toBeVisible();
+  await expect(page.getByText("Stopped")).toBeVisible();
+});
+
+test("feed two streams from one camera", async ({ page }) => {
+  await page.goto("/#/playground?stream=shapes-baseline");
+  await page.getByLabel("Source").selectOption("Camera");
+  await page.getByLabel("Compare with").selectOption("shapes-candidate");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByLabel("Camera preview")).toBeVisible();
+  await expect(page.getByText(/of the last [1-9]\d* inputs that both answered/)).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText("Stopped")).toBeVisible();
+  // Another choice must not show the results of the stream chosen before.
+  await page.getByLabel("Compare with").selectOption("Nothing");
+  await expect(page.getByRole("heading", { name: "Side by side" })).toHaveCount(0);
+});
+
 test("stream the microphone", async ({ page }) => {
   await page.goto("/#/playground?stream=audio-meter");
   await page.getByLabel("Source").selectOption("Microphone");

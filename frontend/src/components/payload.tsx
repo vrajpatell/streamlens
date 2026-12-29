@@ -1,20 +1,10 @@
 import type { Media } from "@streamlens/client";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { PayloadRef } from "../generated/api";
 import { api, mediaPath, url } from "../lib/api";
 import { useLoad } from "../lib/hooks";
+import { boxOf, isPredictions, type PredictionItem } from "../lib/predictions";
 import { ErrorNote } from "./ui";
-
-interface PredictionItem {
-  label: string;
-  score?: number | null;
-}
-
-export function isPredictions(value: unknown): value is PredictionItem[] {
-  return (
-    Array.isArray(value) && value.every((v) => typeof v === "object" && v !== null && "label" in v)
-  );
-}
 
 /** Label and confidence per row. The score is the model's own, not an accuracy. */
 export function Predictions({ items }: { items: PredictionItem[] }) {
@@ -82,17 +72,78 @@ export function MediaCanvas({ media, label }: { media: Media | undefined; label:
   return <canvas ref={canvas} role="img" aria-label={label} className={frameClass} />;
 }
 
+/** The boxes of a prediction on the image that it describes. The list below it has the text. */
+function Boxes({ image, items }: { image: string; items: PredictionItem[] }) {
+  const [size, setSize] = useState<[number, number]>();
+  const seen = new Set<string>();
+  const boxes = items.flatMap((item) => {
+    const box = boxOf(item);
+    const key = box?.join(" ") ?? "";
+    // A ranking repeats one box for every label; only its first label is shown.
+    if (!box || seen.has(key)) return [];
+    seen.add(key);
+    return [{ box, key, label: item.label }];
+  });
+  if (boxes.length === 0) return null;
+  const text = (size?.[0] ?? 0) / 32;
+  return (
+    <div className="relative mx-auto w-full max-w-[640px]">
+      <img
+        src={image}
+        alt={`Boxes: ${boxes.map((b) => b.label).join(", ")}`}
+        className={frameClass}
+        onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])}
+      />
+      {size && (
+        <svg
+          viewBox={`0 0 ${size[0]} ${size[1]}`}
+          className="pointer-events-none absolute inset-0 h-full w-full"
+          aria-hidden="true"
+        >
+          {boxes.map(({ box: [x0, y0, x1, y1], key, label }) => (
+            <g key={key}>
+              <rect
+                x={x0}
+                y={y0}
+                width={Math.max(0, x1 - x0)}
+                height={Math.max(0, y1 - y0)}
+                fill="none"
+                stroke="var(--accent)"
+                strokeWidth={text / 7}
+              />
+              <text
+                x={x0 + text / 4}
+                y={Math.max(y0 - text / 4, text)}
+                fontSize={text}
+                fill="white"
+                stroke="black"
+                strokeWidth={text / 5}
+                paintOrder="stroke"
+              >
+                {label}
+              </text>
+            </g>
+          ))}
+        </svg>
+      )}
+    </div>
+  );
+}
+
 /** Input or output of a recorded frame. */
 export function RecordedPayload({
   session,
   seq,
   side,
   payload,
+  image,
 }: {
   session: string;
   seq: number;
   side: "input" | "output";
   payload: PayloadRef | null;
+  /** The recorded input image, on which the boxes of predictions are drawn. */
+  image?: string | undefined;
 }) {
   const path = mediaPath(session, seq, side);
   const isMedia = payload?.kind === "image" || payload?.kind === "audio";
@@ -116,8 +167,18 @@ export function RecordedPayload({
     );
   }
   if (error) return <ErrorNote error={error} />;
-  return <Value value={remote ? data : payload.inline} />;
+  const value = remote ? data : payload.inline;
+  return (
+    <div className="flex flex-col gap-3">
+      {image && isPredictions(value) && <Boxes key={image} image={image} items={value} />}
+      <Value value={value} />
+    </div>
+  );
 }
+
+/** Where the recorded input image of a frame is; undefined if there is none. */
+export const inputImage = (session: string, seq: number, input: PayloadRef | null | undefined) =>
+  input?.kind === "image" ? url(mediaPath(session, seq, "input")) : undefined;
 
 /** Plays live audio output, one chunk after the other. */
 export function useAudioPlayer(enabled: boolean): (media: Media, sampleRate: number) => void {

@@ -94,6 +94,11 @@ result = session.replay(
 Labels must match exactly, scores within `confidence`, boxes by overlap, text exactly, and numbers
 within `absolute` or `relative`.
 
+A detection model reports objects from a certain score on, so an object that scores 0.51 in one run
+and 0.49 in the other seems to vanish. `min_score` is that threshold: a detection that only one run
+reports counts when its score exceeds it by more than `confidence`. Models from
+[`load_detector`](../tutorials/hugging-face.md#detect-objects) set it themselves.
+
 ## Custom comparison
 
 ```python
@@ -105,6 +110,23 @@ result = session.replay(classify_shapes_fixed, comparator=same_top_label)
 ```
 
 A comparator returns `True` for equal, `False` or a message for different, or an `sl.Difference`.
+
+Real object detectors need one more often than others. Small changes of the input move boxes and
+scores of faint objects in almost every frame, and when nearly every frame differs, an investigation
+has nothing to compare them with. Compare what your application relies on, for example the objects
+found with confidence:
+
+```python
+def confident_labels(predictions):
+    return {p["label"] for p in predictions if p["score"] > 0.7}
+
+
+def same_objects(baseline, candidate):
+    return confident_labels(baseline) == confident_labels(candidate)
+
+
+result = session.replay(classify_shapes_fixed, comparator=same_objects)
+```
 
 ## Why a replay can differ with the same model
 

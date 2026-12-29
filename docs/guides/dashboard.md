@@ -11,7 +11,7 @@ only. In demo mode a label says so.
 
 | Page | Use it to |
 |---|---|
-| **Playground** | Run a stream on the camera, microphone, text, or generated data; see drops, latency, and errors as they happen |
+| **Playground** | Run a stream on the camera, microphone, a video file, text, or generated data, alone or next to a second stream; see drops, latency, and errors as they happen |
 | **Sessions** | Find, inspect, annotate, verify, export, import, and delete recordings |
 | **Replay** | Compare two runs frame by frame, starting at the first difference, and [test possible causes](replay.md#investigate-a-change) |
 | **Compare** | Measure several streams on the same recorded inputs |
@@ -19,6 +19,28 @@ only. In demo mode a label says so.
 | **Console** | Follow server events, errors, and tracebacks |
 
 ![Playground running the shape classifier](../images/playground-dark.png)
+
+## Use a video file
+
+Choose **Video file** as the source and pick a file. Your browser opens it and sends the frames
+like those of a camera; the file itself is never uploaded.
+
+- "Frames per second" is how many frames of each second of the video are sent. Each of them reaches
+  the model: a slow model takes longer, but nothing is dropped.
+- The browser must be able to decode the file. MP4 with H.264 and WebM work in most browsers.
+- To process a file in Python instead, use it as a source: `recording.run(model, source="clip.mp4")`.
+
+## Compare two streams live
+
+**Compare with** runs a second stream on exactly the same inputs. The page shows both outputs, both
+timings, and how often both gave the same labels.
+
+- That count is strict: one additional faint detection makes an input different. The Replay page
+  applies [tolerances](replay.md#tolerances) instead.
+- Both streams share the machine, so each is slower than alone. Measure speed on the Compare page,
+  which runs one stream after the other.
+- With "Record this session", both runs are recorded, and a link opens them on the Replay page. For a
+  camera or a video file, replaying them later also needs "Store the raw images".
 
 ## Keyboard
 

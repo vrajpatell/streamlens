@@ -11,6 +11,7 @@ import {
   Panel,
   Page,
   Readouts,
+  Scroll,
   Status,
   linkClass,
   type Tone,
@@ -22,14 +23,16 @@ import {
   captureMicrophone,
   explainMediaError,
   openCamera,
+  sendVideo,
+  showPreview,
   type Capture,
 } from "../lib/capture";
 import { ms, number, percent } from "../lib/format";
-import { useLoad } from "../lib/hooks";
-import { LiveRun, useLiveRun, type LiveSnapshot } from "../lib/live";
+import { asError, useLoad } from "../lib/hooks";
+import { agreement, LiveRun, useLiveRun, type LiveEvent, type LiveSnapshot } from "../lib/live";
 import { link, useRoute } from "../lib/router";
 
-type Source = "device" | "synthetic" | "session" | "manual";
+type Source = "device" | "synthetic" | "video" | "session" | "manual";
 
 const FAMILY: Record<string, string> = {
   webcam: "image",
@@ -41,7 +44,7 @@ const FAMILY: Record<string, string> = {
 const family = (input: string): string => FAMILY[input] ?? input;
 
 const SOURCES: Record<string, Source[]> = {
-  image: ["synthetic", "device", "session"],
+  image: ["synthetic", "device", "video", "session"],
   audio: ["synthetic", "device", "session"],
   text: ["manual", "session"],
   json: ["manual", "session"],
@@ -50,6 +53,7 @@ const SOURCES: Record<string, Source[]> = {
 
 function sourceName(source: Source, input: string): string {
   if (source === "device") return family(input) === "audio" ? "Microphone" : "Camera";
+  if (source === "video") return "Video file";
   if (source === "manual") return "Type below";
   if (source === "session") return "Recorded session";
   return family(input) === "audio" ? "Generated tones" : "Generated scene";
@@ -105,7 +109,7 @@ function Workbench({
     queueSize: 4,
     backpressure: kind === "text" ? "block" : "drop_oldest",
     fps: 15,
-    width: 480,
+    width: 640,
     dim: false,
   });
   const [record, setRecord] = useState(false);
@@ -114,24 +118,37 @@ function Workbench({
   const [play, setPlay] = useState(false);
   const [problem, setProblem] = useState<Error>();
   const [paused, setPaused] = useState(false);
-  const [preview, setPreview] = useState<MediaStream>();
+  const [preview, setPreview] = useState<HTMLVideoElement>();
+  const [video, setVideo] = useState<File>();
+  const [rivalName, setRivalName] = useState("");
   const [run] = useState(() => new LiveRun());
+  const [rivalRun] = useState(() => new LiveRun());
   const capture = useRef<Capture | undefined>(undefined);
   const live = useLiveRun(run);
-  const active = live.state !== "idle" && live.state !== "closed";
+  const rivalLive = useLiveRun(rivalRun);
+  const others = info.streams.filter(
+    (s) => s.name !== stream.name && family(s.input) === kind && s.output === stream.output,
+  );
+  const canCompare = source !== "manual" && stream.output !== "audio" && others.length > 0;
+  const rival = canCompare ? others.find((s) => s.name === rivalName) : undefined;
+  const running = isRunning(live) || isRunning(rivalLive);
+  const [starting, setStarting] = useState(false);
+  const active = running || starting;
+  const lanes: Lane[] = [{ stream, live }, ...(rival ? [{ stream: rival, live: rivalLive }] : [])];
   const playChunk = useAudioPlayer(play && active);
 
   useEffect(() => {
-    if (live.state !== "closed") return; // also reached when the server ends the session
+    if (active) return; // also reached when the server ends the sessions
     capture.current?.stop();
     capture.current = undefined;
-  }, [live.state]);
+  }, [active]);
   useEffect(
     () => () => {
       capture.current?.stop();
       void run.stop();
+      void rivalRun.stop();
     },
-    [run],
+    [run, rivalRun],
   );
   useEffect(() => {
     const { session } = live;
@@ -142,7 +159,18 @@ function Workbench({
     });
   }, [live, stream.output, playChunk]);
 
+  const stop = async (): Promise<void> => {
+    await Promise.all([run.stop(), rivalRun.stop()]);
+  };
   const start = async (): Promise<void> => {
+    setStarting(true);
+    try {
+      await begin();
+    } finally {
+      setStarting(false);
+    }
+  };
+  const begin = async (): Promise<void> => {
     setProblem(undefined);
     setPaused(false);
     setPreview(undefined);
@@ -158,7 +186,8 @@ function Workbench({
       stream: stream.name,
       options: {
         queue_size: settings.queueSize,
-        backpressure: settings.backpressure,
+        // Every frame of a file is wanted, and a file can wait.
+        backpressure: source === "video" ? "block" : settings.backpressure,
       },
     };
     if (source === "synthetic") {
@@ -171,43 +200,69 @@ function Workbench({
     } else if (source === "session") {
       options.source = { type: "session", name: recorded };
     }
-    if (record) {
-      options.record = {
-        name: name.trim() || `${stream.name} ${new Date().toISOString().slice(0, 16)}`,
-        consent: source === "device" ? consent : true,
-      };
-    }
-    const session = await run.start(options);
-    if (!session) {
+    const now = new Date().toISOString().slice(0, 16);
+    const connect = (target: LiveRun, to: string): ReturnType<LiveRun["start"]> => {
+      const title = name.trim() ? `${name.trim()}${rival ? ` / ${to}` : ""}` : `${to} ${now}`;
+      return target.start({
+        ...options,
+        stream: to,
+        ...(record && {
+          record: {
+            name: title,
+            consent: source === "device" || source === "video" ? consent : true,
+          },
+        }),
+      });
+    };
+    await rivalRun.reset();
+    const opened = await Promise.all([
+      connect(run, stream.name),
+      ...(rival ? [connect(rivalRun, rival.name)] : []),
+    ]);
+    const sessions = opened.filter((s) => s !== undefined);
+    if (sessions.length < opened.length) {
       for (const track of camera?.getTracks() ?? []) track.stop();
+      await stop(); // one of two runs alone would not be the comparison that was asked for
       return;
     }
-    if (source !== "device") return;
+    const first = sessions[0];
+    if (!first || (source !== "device" && source !== "video")) return;
     try {
-      capture.current = camera
-        ? await captureCamera(session, camera, settings)
-        : await captureMicrophone(session);
-      if (session.state === "closed") {
-        // It ended while the device was starting, so nothing else would switch it off.
-        capture.current.stop();
-        capture.current = undefined;
+      let started: Capture;
+      if (source === "video") {
+        if (!video) return;
+        const file = await sendVideo(sessions, video, settings);
+        file.finished
+          .then(() => Promise.all([run.finish(), rivalRun.finish()]))
+          .catch((error: unknown) => {
+            setProblem(asError(error));
+            void stop();
+          });
+        started = file;
+      } else if (camera) started = await captureCamera(sessions, camera, settings);
+      else started = await captureMicrophone(first);
+      if (sessions.every((s) => s.state === "closed")) {
+        // They ended while the device was starting, so nothing else would switch it off.
+        started.stop();
         return;
       }
-      setPreview(camera);
+      capture.current = started;
+      setPreview(started.preview);
     } catch (error) {
-      setProblem(explainMediaError(error, kind === "audio" ? "microphone" : "camera"));
-      await run.stop();
+      const device = kind === "audio" ? "microphone" : "camera";
+      setProblem(source === "video" ? asError(error) : explainMediaError(error, device));
+      await stop();
     }
   };
   const set = (changes: Partial<Settings>): void => setSettings((old) => ({ ...old, ...changes }));
-  const blocked = source === "session" && !recorded;
+  const blocked = (source === "session" && !recorded) || (source === "video" && !video);
 
   return (
     <Page
       title="Playground"
       intro={stream.description || "Run a stream on live input and watch what it does."}
     >
-      <ErrorNote error={problem ?? live.error} />
+      <ErrorNote error={problem ?? live.error ?? rivalLive.error} />
       <div className="grid gap-3 md:grid-cols-[17rem_minmax(0,1fr)]">
         <Panel title="Setup" className="self-start">
           <form
@@ -257,7 +312,51 @@ function Workbench({
                 onChange={setRecorded}
               />
             )}
-            {kind === "image" && (source === "synthetic" || source === "device") && (
+            {source === "video" && (
+              <Field
+                label="File"
+                hint="Your browser opens the file and sends every frame, as fast as the model takes them."
+              >
+                {(id) => (
+                  <input
+                    id={id}
+                    type="file"
+                    accept="video/*"
+                    className="field"
+                    disabled={active}
+                    onChange={(e) => setVideo(e.target.files?.[0])}
+                  />
+                )}
+              </Field>
+            )}
+            {canCompare && (
+              <Field
+                label="Compare with"
+                hint={
+                  rival &&
+                  "Both get the same inputs and share this machine, so each is slower than alone."
+                }
+              >
+                {(id) => (
+                  <select
+                    id={id}
+                    className="field"
+                    value={rival?.name ?? ""}
+                    disabled={active}
+                    onChange={(e) => {
+                      setRivalName(e.target.value);
+                      void rivalRun.reset(); // its results belong to the stream chosen before
+                    }}
+                  >
+                    <option value="">Nothing</option>
+                    {others.map((s) => (
+                      <option key={s.name}>{s.name}</option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            )}
+            {kind === "image" && source !== "session" && (
               <Field label="Frames per second">
                 {(id) => (
                   <input
@@ -300,13 +399,30 @@ function Workbench({
                     />
                   )}
                 </Field>
+                {(source === "device" || source === "video") && kind === "image" && (
+                  <Field label="Largest image width">
+                    {(id) => (
+                      <input
+                        id={id}
+                        type="number"
+                        min={64}
+                        max={3840}
+                        required
+                        className="field num"
+                        value={settings.width}
+                        disabled={active}
+                        onChange={(e) => set({ width: e.target.valueAsNumber })}
+                      />
+                    )}
+                  </Field>
+                )}
                 <Field label="When the queue is full">
                   {(id) => (
                     <select
                       id={id}
                       className="field"
-                      value={settings.backpressure}
-                      disabled={active}
+                      value={source === "video" ? "block" : settings.backpressure}
+                      disabled={active || source === "video"}
                       onChange={(e) => set({ backpressure: e.target.value })}
                     >
                       <option value="drop_oldest">Drop the oldest input</option>
@@ -335,7 +451,7 @@ function Workbench({
                         />
                       )}
                     </Field>
-                    {source === "device" && (
+                    {(source === "device" || source === "video") && (
                       <Check
                         label={kind === "audio" ? "Store the raw audio" : "Store the raw images"}
                         hint="Needed for replay. Everyone being recorded must agree. Without this, only results are stored."
@@ -353,14 +469,17 @@ function Workbench({
             <div className="flex gap-2">
               {active ? (
                 <>
-                  <Button kind="primary" className="flex-1" onClick={() => void run.stop()}>
+                  <Button kind="primary" className="flex-1" onClick={() => void stop()}>
                     Stop
                   </Button>
                   <Button
-                    disabled={live.state !== "open"}
+                    disabled={lanes.every((lane) => lane.live.state !== "open")}
                     onClick={() => {
-                      if (paused) live.session?.resume();
-                      else live.session?.pause();
+                      for (const { live } of lanes) {
+                        if (live.state === "closed") continue;
+                        if (paused) live.session?.resume();
+                        else live.session?.pause();
+                      }
                       setPaused(!paused);
                     }}
                   >
@@ -376,19 +495,27 @@ function Workbench({
           </form>
         </Panel>
         <div className="flex min-w-0 flex-col gap-3">
-          <StateLine live={live} paused={paused} />
+          <StateLine lanes={lanes} paused={paused} />
           {source === "manual" ? (
             <Conversation live={live} run={run} kind={kind} />
           ) : (
-            <Panes live={live} stream={stream} kind={kind} preview={active ? preview : undefined} />
+            <Panes lanes={lanes} kind={kind} preview={running ? preview : undefined} />
           )}
-          <Measurements live={live} />
-          <Events live={live} />
+          <Measurements lanes={lanes} />
+          <Events lanes={lanes} />
         </div>
       </div>
     </Page>
   );
 }
+
+/** A stream and its live run. The second one, if any, gets the same inputs as the first. */
+interface Lane {
+  stream: StreamInfo;
+  live: LiveSnapshot;
+}
+
+const isRunning = ({ state }: LiveSnapshot): boolean => state !== "idle" && state !== "closed";
 
 function RecordedPicker({
   kind,
@@ -439,10 +566,17 @@ const STATES: Record<LiveSnapshot["state"], [Tone, string]> = {
   closed: ["neutral", "Stopped"],
 };
 
-function StateLine({ live, paused }: { live: LiveSnapshot; paused: boolean }) {
+function StateLine({ lanes, paused }: { lanes: Lane[]; paused: boolean }) {
+  // The run that is furthest from being finished describes both.
+  const live =
+    lanes.find((l) => l.live.state !== "open" && isRunning(l.live))?.live ??
+    lanes.find((l) => isRunning(l.live))?.live ??
+    lanes[0]?.live;
+  if (!live) return null;
   const [tone, text] = STATES[live.state];
   const ready = live.session?.ready;
-  const recorded = live.ended?.recorded_session_id;
+  const recorded = lanes.flatMap((l) => l.live.ended?.recorded_session_id ?? []);
+  const [baseline, candidate] = recorded;
   return (
     <div className="flex min-h-6 flex-wrap items-center gap-x-4 gap-y-1" role="status">
       <Status tone={paused && live.state === "open" ? "warn" : tone}>
@@ -453,9 +587,12 @@ function StateLine({ live, paused }: { live: LiveSnapshot; paused: boolean }) {
           Recording {ready.recording_inputs ? "inputs and results" : "results only"}
         </Status>
       )}
-      {recorded && (
-        <a className={linkClass} href={link(`sessions/${recorded}`)}>
-          Open the recorded session
+      {baseline && !isRunning(live) && (
+        <a
+          className={linkClass}
+          href={candidate ? link("replay", { baseline, candidate }) : link(`sessions/${baseline}`)}
+        >
+          {candidate ? "Compare both recordings frame by frame" : "Open the recorded session"}
         </a>
       )}
     </div>
@@ -463,65 +600,56 @@ function StateLine({ live, paused }: { live: LiveSnapshot; paused: boolean }) {
 }
 
 function Panes({
-  live,
-  stream,
+  lanes,
   kind,
   preview,
 }: {
-  live: LiveSnapshot;
-  stream: StreamInfo;
+  lanes: Lane[];
   kind: string;
-  preview: MediaStream | undefined;
+  preview: HTMLVideoElement | undefined;
 }) {
-  const { prediction } = live;
-  const visual = prediction?.media?.type.startsWith("image/");
+  const input = lanes[0]?.live;
   return (
-    <div className="grid gap-3 xl:grid-cols-2">
+    <div className={`grid gap-3 ${lanes.length > 1 ? "lg:grid-cols-3" : "xl:grid-cols-2"}`}>
       <Panel title="Input">
         {preview ? (
-          <Preview stream={preview} />
-        ) : live.input?.media ? (
-          <MediaCanvas media={live.input.media} label="Current input frame" />
+          <Preview video={preview} />
+        ) : input?.input?.media ? (
+          <MediaCanvas media={input.input.media} label="Current input frame" />
         ) : (
           <Empty>
-            {kind === "audio" && live.state === "open"
+            {kind === "audio" && input?.state === "open"
               ? "Listening."
               : "Press Start to send input to the stream."}
           </Empty>
         )}
       </Panel>
-      <Panel title="Output">
-        {prediction ? (
-          <div className="flex flex-col gap-3">
-            {visual && <MediaCanvas media={prediction.media} label="Annotated output frame" />}
-            {stream.output !== "image" && stream.output !== "audio" && (
-              <Value value={prediction.payload} />
-            )}
-            {stream.output === "audio" && <p>Audio chunk {number(prediction.seq)} received.</p>}
-          </div>
-        ) : (
-          <Empty>Results appear here.</Empty>
-        )}
-      </Panel>
+      {lanes.map(({ stream, live: { prediction } }) => (
+        <Panel key={stream.name} title={lanes.length > 1 ? stream.name : "Output"}>
+          {prediction ? (
+            <div className="flex flex-col gap-3">
+              {prediction.media?.type.startsWith("image/") && (
+                <MediaCanvas media={prediction.media} label="Annotated output frame" />
+              )}
+              {stream.output !== "image" && stream.output !== "audio" && (
+                <Value value={prediction.payload} />
+              )}
+              {stream.output === "audio" && <p>Audio chunk {number(prediction.seq)} received.</p>}
+            </div>
+          ) : (
+            <Empty>Results appear here.</Empty>
+          )}
+        </Panel>
+      ))}
     </div>
   );
 }
 
-function Preview({ stream }: { stream: MediaStream }) {
-  const video = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    if (video.current) video.current.srcObject = stream;
-  }, [stream]);
-  return (
-    <video
-      ref={video}
-      autoPlay
-      muted
-      playsInline
-      aria-label="Camera preview"
-      className="mx-auto block max-h-[55vh] w-full max-w-[640px] object-contain"
-    />
-  );
+/** The element that frames are taken from, so what it shows is what the stream gets. */
+function Preview({ video }: { video: HTMLVideoElement }) {
+  const holder = useRef<HTMLDivElement>(null);
+  useEffect(() => (holder.current ? showPreview(holder.current, video) : undefined), [video]);
+  return <div ref={holder} />;
 }
 
 function Conversation({ live, run, kind }: { live: LiveSnapshot; run: LiveRun; kind: string }) {
@@ -595,45 +723,22 @@ function Conversation({ live, run, kind }: { live: LiveSnapshot; run: LiveRun; k
   );
 }
 
-function Measurements({ live }: { live: LiveSnapshot }) {
-  const m = live.metrics;
+const COLORS = ["var(--baseline)", "var(--candidate)"];
+
+function Measurements({ lanes }: { lanes: Lane[] }) {
   const series = useMemo(
-    () => [
-      {
-        name: "Processing time",
-        color: "var(--baseline)",
+    () =>
+      lanes.map(({ stream, live }, index) => ({
+        name: lanes.length > 1 ? stream.name : "Processing time",
+        color: COLORS[index] ?? "",
         points: live.points.map((p) => ({ x: p.seq, y: p.status === "ok" ? p.ms : null })),
-      },
-    ],
-    [live.points],
+      })),
+    [lanes],
   );
+  const [first, second] = lanes;
   return (
     <>
-      <Readouts
-        items={[
-          { name: "Results per second", value: number(m?.fps, 1), title: "Over the last seconds" },
-          {
-            name: "Latency p95",
-            value: ms(m?.latency["total"]?.p95),
-            title: "On the server: from acceptance to completion, including queue wait",
-          },
-          { name: "Queue wait p95", value: ms(m?.latency["queue"]?.p95) },
-          {
-            name: "Queue depth",
-            value: m ? `${m.queue_depth} / ${m.queue_capacity}` : "–",
-          },
-          { name: "Dropped", value: m ? percent(m.dropped_ratio) : "–" },
-          { name: "Errors", value: m ? percent(m.error_rate) : "–" },
-          {
-            name: "Round trip",
-            value: ms(live.roundTripMs),
-            title: "Ping to the server and back, measured on this machine's clock",
-          },
-          ...(m?.tokens_per_second
-            ? [{ name: "Tokens per second", value: number(m.tokens_per_second, 1) }]
-            : []),
-        ]}
-      />
+      {first && second ? <Versus first={first} second={second} /> : first && <Numbers {...first} />}
       <Panel title="Processing time per input">
         <LineChart
           label="Processing time per input in milliseconds"
@@ -647,14 +752,101 @@ function Measurements({ live }: { live: LiveSnapshot }) {
   );
 }
 
-function Events({ live }: { live: LiveSnapshot }) {
-  const newest = [...live.events].reverse().slice(0, 50);
+function Numbers({ live }: Lane) {
+  const m = live.metrics;
+  return (
+    <Readouts
+      items={[
+        { name: "Results per second", value: number(m?.fps, 1), title: "Over the last seconds" },
+        {
+          name: "Latency p95",
+          value: ms(m?.latency["total"]?.p95),
+          title: "On the server: from acceptance to completion, including queue wait",
+        },
+        { name: "Queue wait p95", value: ms(m?.latency["queue"]?.p95) },
+        {
+          name: "Queue depth",
+          value: m ? `${m.queue_depth} / ${m.queue_capacity}` : "–",
+        },
+        { name: "Dropped", value: m ? percent(m.dropped_ratio) : "–" },
+        { name: "Errors", value: m ? percent(m.error_rate) : "–" },
+        {
+          name: "Round trip",
+          value: ms(live.roundTripMs),
+          title: "Ping to the server and back, measured on this machine's clock",
+        },
+        ...(m?.tokens_per_second
+          ? [{ name: "Tokens per second", value: number(m.tokens_per_second, 1) }]
+          : []),
+      ]}
+    />
+  );
+}
+
+/** Two runs on the same inputs. */
+function Versus({ first, second }: { first: Lane; second: Lane }) {
+  const { same, both } = agreement(first.live.points, second.live.points);
+  const compared = first.stream.output === "predictions" ? "labels" : "answer";
+  const rows: [string, (m: NonNullable<LiveSnapshot["metrics"]>) => string][] = [
+    ["Results per second", (m) => number(m.fps, 1)],
+    ["Inference p50", (m) => ms(m.latency["inference"]?.p50)],
+    ["Latency p95", (m) => ms(m.latency["total"]?.p95)],
+    ["Dropped", (m) => percent(m.dropped_ratio)],
+    ["Errors", (m) => percent(m.error_rate)],
+  ];
+  return (
+    <Panel title="Side by side">
+      <div className="flex flex-col gap-2">
+        {first.stream.output !== "image" && (
+          <p>
+            {both === 0
+              ? "No input has been answered by both streams yet."
+              : `Same ${compared} on ${number(same)} of the last ${number(both)} inputs that both answered (${percent(same / both)}).`}
+          </p>
+        )}
+        <Scroll label="Measurements of both streams">
+          <table className="grid-table">
+            <thead>
+              <tr>
+                <th scope="col">Measurement</th>
+                <th scope="col">{first.stream.name}</th>
+                <th scope="col">{second.stream.name}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([title, read]) => (
+                <tr key={title}>
+                  <th scope="row">{title}</th>
+                  {[first, second].map(({ stream, live }) => (
+                    <td key={stream.name} className="num">
+                      {live.metrics ? read(live.metrics) : "–"}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Scroll>
+      </div>
+    </Panel>
+  );
+}
+
+function Events({ lanes }: { lanes: Lane[] }) {
+  const newest: (LiveEvent & { stream: string })[] = lanes
+    .flatMap(({ stream, live }) => live.events.map((e) => ({ ...e, stream: stream.name })))
+    .sort((a, b) => b.at - a.at || b.id - a.id)
+    .slice(0, 50);
+  const session = lanes[0]?.live.session;
   return (
     <Panel
       title="Events"
       actions={
-        live.session && (
-          <a className={linkClass} href={link("console", { session: live.session.id })}>
+        session && (
+          <a
+            className={linkClass}
+            href={link("console", lanes.length > 1 ? {} : { session: session.id })}
+          >
             Server log
           </a>
         )
@@ -666,8 +858,13 @@ function Events({ live }: { live: LiveSnapshot }) {
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         <ol className="num max-h-40 overflow-y-auto text-xs" tabIndex={0} aria-label="Events">
           {newest.map((event) => (
-            <li key={event.id} className={event.kind === "error" ? "text-bad" : "text-soft"}>
-              {new Date(event.at).toLocaleTimeString("en-GB")} {event.kind}
+            <li
+              key={`${event.stream} ${event.id}`}
+              className={event.kind === "error" ? "text-bad" : "text-soft"}
+            >
+              {new Date(event.at).toLocaleTimeString("en-GB")}{" "}
+              {lanes.length > 1 && `${event.stream}: `}
+              {event.kind}
               {event.seq !== undefined && ` #${event.seq}`} {event.text}
             </li>
           ))}

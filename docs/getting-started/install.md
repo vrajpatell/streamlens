@@ -36,7 +36,7 @@ package depends on NumPy and Pydantic only.
 | `gradio` | Gradio panels | Gradio 5 or 6 |
 | `webrtc` | WebRTC transport | FastRTC (currently requires Gradio 5) |
 | `tracking` | Local experiment tracking | Trackio |
-| `onnx` | ONNX models | ONNX Runtime |
+| `onnx` | ONNX models, object detection | ONNX Runtime, huggingface-hub, Pillow |
 | `mcp` | Read-only MCP server for agents | MCP SDK 2 |
 | `all` | All of the above | |
 

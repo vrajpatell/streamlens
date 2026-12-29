@@ -754,7 +754,7 @@ async def study(
     executors: Executors | None = None,
 ) -> Investigation:
     """Analyse two runs and, given the candidate as ``model``, test the suspected causes."""
-    tol = tolerance or Tolerance()
+    tol = (tolerance or Tolerance()).for_model(session.record.model)
     result, evidence = await asyncio.to_thread(
         _analyse, session, frames, name, record, start, end, tol, comparator
     )

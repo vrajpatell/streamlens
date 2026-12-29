@@ -12,11 +12,43 @@ import {
 import { useSyncExternalStore } from "react";
 import { base } from "./api";
 import { asError } from "./hooks";
+import { isPredictions } from "./predictions";
 
 export interface LivePoint {
   seq: number;
   ms: number;
   status: Prediction["status"];
+  /** What the stream answered, to compare with another run; undefined for media and failures. */
+  answer: string | undefined;
+}
+
+/**
+ * The labels of a prediction as text. Detections count as a set; of a ranking, in which every
+ * entry describes the same thing, only the first one matters.
+ */
+export function answerOf(payload: unknown): string | undefined {
+  if (payload === null || payload === undefined) return undefined;
+  if (!isPredictions(payload)) return JSON.stringify(payload);
+  const boxes = new Set(payload.map((p) => JSON.stringify(p.box ?? null)));
+  if (boxes.size === 1) return payload[0]?.label;
+  return payload
+    .map((p) => p.label)
+    .sort()
+    .join(", ");
+}
+
+/** On how many inputs two runs both answered, and on how many of those with the same labels. */
+export function agreement(a: LivePoint[], b: LivePoint[]): { same: number; both: number } {
+  const answers = new Map(a.map((p) => [p.seq, p.answer]));
+  let same = 0;
+  let both = 0;
+  for (const { seq, answer } of b) {
+    const other = answers.get(seq);
+    if (answer === undefined || other === undefined) continue;
+    both++;
+    if (answer === other) same++;
+  }
+  return { same, both };
 }
 
 export interface LiveEvent {
@@ -103,9 +135,21 @@ export class LiveRun {
     }
   }
 
+  /** End the run and forget its results. */
+  async reset(): Promise<void> {
+    await this.stop();
+    this.#snapshot = idle();
+    this.#changed();
+  }
+
   async stop(): Promise<void> {
     const { session } = this.#snapshot;
     if (session && session.state !== "closed") await session.close({ drain: false });
+  }
+
+  /** End the run after the inputs that were already sent. */
+  async finish(): Promise<void> {
+    await this.#snapshot.session?.close();
   }
 
   ask(prompt: string): void {
@@ -145,7 +189,12 @@ export class LiveRun {
     });
     session.on("prediction", (prediction) => {
       const { timing, seq, status, error } = prediction;
-      const point = { seq, ms: timing.total_ms - timing.queue_ms, status };
+      const point = {
+        seq,
+        ms: timing.total_ms - timing.queue_ms,
+        status,
+        answer: status === "ok" ? answerOf(prediction.payload) : undefined,
+      };
       this.#update({ points: push(this.#snapshot.points, point, MAX_POINTS) });
       if (status === "ok") this.#update({ prediction });
       else this.#log("error", error?.message ?? status, seq);

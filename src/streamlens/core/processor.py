@@ -157,7 +157,7 @@ class BoundProcessor:
         first = True
         for name, parameter in parameters.items():
             annotation = hints.get(name, parameter.annotation)
-            if annotation is Context or annotation in ("Context", "sl.Context"):
+            if _is_context(annotation):
                 self._context_name = name
             elif isinstance(parameter.default, Dependency):
                 scope = self._app_scope if parameter.default.scope == "app" else self._session_scope
@@ -191,6 +191,15 @@ class BoundProcessor:
         finally:
             self._instance = None
             self._session_scope.close()
+
+
+def _is_context(annotation: Any) -> bool:
+    """Whether a parameter wants the context; ``Context | None`` also works without a stream."""
+    return (
+        annotation is Context
+        or (isinstance(annotation, str) and annotation in ("Context", "sl.Context"))
+        or Context in typing.get_args(annotation)
+    )
 
 
 def _missing(*_: Any) -> Any:
@@ -255,7 +264,7 @@ def validate_target(target: Any, name: str) -> None:
         for p in parameters.values()
         if p.default is inspect.Parameter.empty
         and p.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
-        and hints.get(p.name, p.annotation) not in (Context, "Context", "sl.Context")
+        and not _is_context(hints.get(p.name, p.annotation))
     ]
     if len(required) > 1:
         raise ConfigurationError(

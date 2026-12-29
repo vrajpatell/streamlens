@@ -1,10 +1,10 @@
-import type { Session } from "@streamlens/client";
+import { ServerError, type Session } from "@streamlens/client";
 import { base } from "./api";
 
 export interface Capture {
   stop: () => void;
-  /** The camera preview; undefined for a microphone. */
-  stream?: MediaStream;
+  /** Shows what is sent; undefined for a microphone. */
+  preview?: HTMLVideoElement;
 }
 
 /** Turn a browser permission failure into advice. */
@@ -31,47 +31,172 @@ export async function openCamera(width: number): Promise<MediaStream> {
   return devices().getUserMedia({ video: { width: { ideal: width } }, audio: false });
 }
 
-/** Send camera frames at `fps`, skipping frames while the connection is behind. */
-export async function captureCamera(
-  session: Session,
-  stream: MediaStream,
-  { fps, width }: { fps: number; width: number },
-): Promise<Capture> {
+function createVideo(): HTMLVideoElement {
   const video = document.createElement("video");
   video.muted = true;
   video.playsInline = true;
-  video.srcObject = stream;
-  await video.play();
+  return video;
+}
+
+/** Encodes what a video element shows as JPEG, at most `width` pixels wide. */
+function grabber(video: HTMLVideoElement, width: number, quality: number) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
-  let encoding = false;
-  const timer = setInterval(() => {
-    if (encoding || session.pendingInputs > 0 || session.state !== "open") return;
+  return (): Promise<Blob | null> => {
     const scale = Math.min(1, width / video.videoWidth);
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     context?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+  };
+}
+
+/**
+ * Send camera frames at `fps`, skipping frames while a connection is behind. Several sessions
+ * get exactly the same frames under the same numbers.
+ */
+export async function captureCamera(
+  sessions: Session[],
+  stream: MediaStream,
+  { fps, width }: { fps: number; width: number },
+): Promise<Capture> {
+  const video = createVideo();
+  video.srcObject = stream;
+  await video.play();
+  const grab = grabber(video, width, 0.8);
+  let encoding = false;
+  const send = async (): Promise<void> => {
+    const ready = sessions.every((s) => s.state !== "open" || s.pendingInputs === 0);
+    if (encoding || !ready || !sessions.some((s) => s.state === "open")) return;
     const timestamp = performance.now();
     encoding = true;
-    canvas.toBlob(
-      (blob) => {
-        encoding = false;
-        if (blob && session.state === "open") {
-          session.sendImage(blob, { timestamp }).catch(() => undefined); // the session just ended
-        }
-      },
-      "image/jpeg",
-      0.8,
-    );
-  }, 1000 / fps);
+    const blob = await grab();
+    encoding = false;
+    if (!blob) return;
+    for (const session of sessions) {
+      if (session.state === "closed") continue;
+      session.sendImage(blob, { timestamp }).catch(() => undefined); // the session just ended
+    }
+  };
+  const timer = setInterval(() => void send(), 1000 / fps);
   return {
-    stream,
+    preview: video,
     stop: () => {
       clearInterval(timer);
       video.srcObject = null;
       for (const track of stream.getTracks()) track.stop();
     },
   };
+}
+
+const event = (video: HTMLVideoElement, name: string): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const settle = (): void => {
+      video.removeEventListener(name, settle);
+      video.removeEventListener("error", settle);
+      if (video.error) reject(new Error(video.error.message || "The video cannot be decoded."));
+      else resolve();
+    };
+    video.addEventListener(name, settle);
+    video.addEventListener("error", settle);
+  });
+
+/** Resolves once at most `limit` inputs of a session wait for their results. */
+function pace(session: Session, limit: number) {
+  let sent = -1;
+  let done = -1;
+  let wake = (): void => undefined;
+  const settle = (seq: number | undefined): void => {
+    if (seq !== undefined) done = Math.max(done, seq);
+    wake();
+  };
+  const unsubscribe = [
+    session.on("prediction", (e) => settle(e.seq)),
+    session.on("dropped", (e) => settle(e.seq)),
+    session.on("error", (e) => settle(e instanceof ServerError ? e.seq : undefined)),
+    session.on("closed", () => settle(undefined)),
+  ];
+  return {
+    send: async (image: Blob): Promise<void> => {
+      while (session.state !== "closed" && sent - done >= limit) {
+        await new Promise<void>((resolve) => (wake = resolve));
+      }
+      if (session.state === "closed") return;
+      sent = await session.sendImage(image).catch(() => sent); // the session just ended
+    },
+    stop: () => {
+      for (const off of unsubscribe) off();
+      wake();
+    },
+  };
+}
+
+/**
+ * Send a video file frame by frame, `fps` per second of video, as fast as the slowest session
+ * takes them. No frame is skipped, so that every run gets the same inputs. The browser decodes
+ * the file; only the frames reach the server.
+ */
+export async function sendVideo(
+  sessions: Session[],
+  file: File,
+  { fps, width }: { fps: number; width: number },
+): Promise<Capture & { finished: Promise<void> }> {
+  const video = createVideo();
+  const source = URL.createObjectURL(file);
+  const seek = async (time: number): Promise<void> => {
+    const seeked = event(video, "seeked");
+    video.currentTime = time;
+    await seeked;
+  };
+  try {
+    const loaded = event(video, "loadeddata");
+    video.preload = "auto";
+    video.src = source;
+    await loaded;
+    // Recordings made by browsers do not say how long they are until the end was read.
+    if (!Number.isFinite(video.duration)) await seek(Number.MAX_SAFE_INTEGER);
+    if (!video.videoWidth) throw new Error("The file has no picture.");
+  } catch (error) {
+    URL.revokeObjectURL(source);
+    const reason = error instanceof Error ? ` (${error.message})` : "";
+    throw new Error(
+      `This browser cannot read ${file.name}${reason}. MP4 with H.264 and WebM work in most browsers.`,
+    );
+  }
+  const duration = Number.isFinite(video.duration) ? video.duration : video.currentTime;
+  const grab = grabber(video, width, 0.9);
+  const lanes = sessions.map((session) => pace(session, 4));
+  let stopped = false;
+  const over = (): boolean => stopped || sessions.every((s) => s.state === "closed");
+  const run = async (): Promise<void> => {
+    for (let index = 0; !over(); index++) {
+      // The middle of the interval, so that rounding never selects the frame before.
+      const time = (index + 0.5) / fps;
+      if (index > 0 && time >= duration) break;
+      await seek(index === 0 ? Math.min(time, duration / 2) : time);
+      const image = await grab();
+      if (image && !over()) await Promise.all(lanes.map((lane) => lane.send(image)));
+    }
+  };
+  const stop = (): void => {
+    stopped = true;
+    for (const lane of lanes) lane.stop();
+    URL.revokeObjectURL(source);
+  };
+  const finished = run().catch((error: unknown) => {
+    if (!over()) throw error; // stopping takes the file away, which may interrupt a search
+  });
+  return { preview: video, stop, finished };
+}
+
+/** Show the video that frames are taken from. Returns a function that removes it. */
+export function showPreview(holder: HTMLElement, video: HTMLVideoElement): () => void {
+  video.className = "mx-auto block max-h-[55vh] w-full max-w-[640px] object-contain";
+  video.setAttribute("aria-label", video.srcObject ? "Camera preview" : "Video preview");
+  holder.replaceChildren(video);
+  // Moving an element pauses it. A file is never played, only searched.
+  if (video.srcObject) video.play().catch(() => undefined);
+  return () => video.remove();
 }
 
 /** Send microphone audio in chunks of `chunkMs`. */

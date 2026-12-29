@@ -9,6 +9,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from streamlens.config import RuntimeConfig
+from streamlens.core.processor import describe_target
 from streamlens.core.types import InputItem
 from streamlens.errors import ConfigurationError
 from streamlens.inputs import IterableSource, resolve_source, supports_source
@@ -169,6 +170,10 @@ async def acompare(
         name: _summarize_model(name, collected[name], elapsed[name], usage[name], output_kind)
         for name in names
     }
+    target = definitions[baseline]
+    tolerance = (tolerance or Tolerance()).for_model(
+        describe_target(target.target, target.revision)
+    )
     regressions = {
         name: diff_frames(
             collected[baseline][0],

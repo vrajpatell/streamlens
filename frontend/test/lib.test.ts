@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { columns, scaleMax, ticks } from "../src/components/charts";
-import { isPredictions } from "../src/components/payload";
+import { agreement, answerOf, type LivePoint } from "../src/lib/live";
+import { boxOf, isPredictions } from "../src/lib/predictions";
 import { ApiError, api, url } from "../src/lib/api";
 import { bytes, ms, number, percent, seconds } from "../src/lib/format";
 import { link } from "../src/lib/router";
@@ -55,6 +56,34 @@ it("recognizes predictions", () => {
   expect(isPredictions([{ label: "a", score: 1 }])).toBe(true);
   expect(isPredictions([1])).toBe(false);
   expect(isPredictions({ label: "a" })).toBe(false);
+});
+
+it("reads boxes in both notations", () => {
+  const box = { xmin: 1, ymin: 2, xmax: 3, ymax: 4 };
+  expect(boxOf({ label: "a", box })).toEqual([1, 2, 3, 4]);
+  expect(boxOf({ label: "a", box: [1, 2, 3, 4] })).toEqual([1, 2, 3, 4]);
+  for (const bad of [undefined, null, [1, 2], { xmin: 1 }, "box"]) {
+    expect(boxOf({ label: "a", box: bad })).toBeUndefined();
+  }
+});
+
+it("compares what two runs answered", () => {
+  const at = (label: string, x: number) => ({ label, score: x, box: [x, 0, 9, 9] });
+  expect(answerOf([at("dog", 1), at("cat", 2)])).toBe("cat, dog"); // detections: any order
+  expect(answerOf([{ label: "cat" }, { label: "dog" }])).toBe("cat"); // a ranking: the first
+  expect(answerOf([])).toBeDefined(); // finding nothing is an answer
+  expect(answerOf(null)).toBeUndefined();
+  expect(answerOf({ a: 1 })).toBe('{"a":1}');
+  const points = (answers: Record<number, string | undefined>): LivePoint[] =>
+    Object.entries(answers).map(([seq, answer]) => ({
+      seq: Number(seq),
+      ms: 1,
+      status: "ok",
+      answer,
+    }));
+  const first = points({ 1: "cat", 2: "dog", 3: "cat", 4: undefined });
+  const second = points({ 2: "dog", 3: "dog", 4: "cat", 5: "cat" });
+  expect(agreement(first, second)).toEqual({ same: 1, both: 2 });
 });
 
 it("builds links and addresses", () => {

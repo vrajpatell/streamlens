@@ -251,6 +251,7 @@ async def areplay(
         frames = lambda: iter(ordered)  # noqa: E731
         metrics = collector.snapshot()
 
+    tolerance = (tolerance or Tolerance()).for_model(session.record.model)
     report = await asyncio.to_thread(
         lambda: diff_frames(
             session.frames(start=start, end=end),
