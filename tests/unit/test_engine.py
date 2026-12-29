@@ -714,7 +714,10 @@ async def test_rate_limit_accepts_again_after_the_interval() -> None:
     session, _ = make(double, max_fps=20)
     async with session:
         assert await session.submit(1)
+        accepted = time.perf_counter()
         assert not await session.submit(2)
-        await asyncio.sleep(0.06)
+        # Sleeping is up to 16 ms too short on Windows, so ask the clock that the limit uses.
+        while time.perf_counter() - accepted < 0.05:
+            await asyncio.sleep(0.01)
         assert await session.submit(3)
     assert session.counters.sampled_out == 1
