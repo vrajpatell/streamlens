@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { LineChart } from "../components/charts";
-import { RecordedPayload } from "../components/payload";
+import { inputImage, RecordedPayload } from "../components/payload";
 import { FrameStrip, StripLegend, markOf, type Mark } from "../components/timeline";
 import {
   Button,
@@ -35,7 +35,11 @@ export function Replay({ info }: { info: ServerInfo }) {
   const sessions = useLoad("replay sessions", (signal) => api.sessions({ limit: 500 }, signal));
   const originals = sessions.data?.sessions.filter((s) => s.kind !== "replay") ?? [];
   const chosen = sessions.data?.sessions.find((s) => s.id === baseline);
-  const runs = sessions.data?.sessions.filter((s) => s.parent_id === baseline) ?? [];
+  // A run next to the baseline in the playground is no replay of it, but saw the same inputs.
+  const runs =
+    sessions.data?.sessions.filter(
+      (s) => baseline && (s.parent_id === baseline || (s.id === candidate && s.id !== baseline)),
+    ) ?? [];
 
   // Without a choice, open the newest replay: the most likely thing to look at.
   const newest = sessions.data?.sessions.find((s) => s.kind === "replay" && s.parent_id);
@@ -512,6 +516,7 @@ function SideBySide({
                     seq={frame.seq}
                     side="output"
                     payload={frame.output}
+                    image={before ? inputImage(a, before.seq, before.input) : undefined}
                   />
                 )}
                 <details>

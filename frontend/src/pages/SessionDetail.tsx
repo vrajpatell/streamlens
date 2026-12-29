@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { LineChart } from "../components/charts";
-import { RecordedPayload } from "../components/payload";
+import { inputImage, RecordedPayload } from "../components/payload";
 import { FrameStrip, StripLegend, markOf } from "../components/timeline";
 import {
   Button,
@@ -282,6 +282,7 @@ function Frames({
                 seq={shown.seq}
                 side="output"
                 payload={shown.output}
+                image={inputImage(record.id, shown.seq, shown.input)}
               />
             )}
             {shown.error?.traceback && (

@@ -77,6 +77,36 @@ print([model["id"] for model in cached_models()])
 Private and gated models use your existing login (`hf auth login` or `HF_TOKEN`). StreamLens does
 not read or store the token itself.
 
+## Detect objects
+
+`load_detector` runs a detection model with ONNX Runtime. PyTorch is not needed:
+
+```bash
+pip install "streamlens-ml[ui,onnx]"
+python examples/12_object_detection.py
+```
+
+<!-- needs: hub -->
+```python
+import streamlens as sl
+from streamlens.integrations.onnx import draw_detections, load_detector
+
+for name, quantized in (("detector", False), ("detector-8bit", True)):
+    detector = load_detector("Xenova/yolos-tiny", quantized=quantized, size=320)
+    sl.stream(detector, name=name, input="webcam", output="predictions", render=draw_detections)
+sl.launch()
+```
+
+In the Playground, choose one of them, set **Compare with** to the other, and start the camera or a
+[video file](../guides/dashboard.md#use-a-video-file).
+
+- `size` is the shorter side of the image in pixels. Smaller is faster but misses small objects.
+- The repository needs `config.json`, `preprocessor_config.json`, and an ONNX file with the outputs
+  `logits` and `pred_boxes`. Tested with `Xenova/yolos-tiny`. Wrap other models with `OnnxModel`.
+- 8-bit weights make the file smaller: 9.7 instead of 26 MB here. They are not always faster, and
+  some answers change, possibly in another way on another processor. Measure on your own pictures
+  with the [Compare page](../guides/dashboard.md) before you switch.
+
 ## Speech and text
 
 ```bash

@@ -1,6 +1,6 @@
 # Implementation status
 
-State on 28 December 2026, before the first release (`0.1.0a1`). Nothing is published.
+State on 29 December 2026, before the first release (`0.1.0a1`). Nothing is published.
 For the design see [docs/architecture.md](docs/architecture.md); for the reasons behind it see
 [docs/decisions.md](docs/decisions.md).
 
@@ -22,11 +22,12 @@ For the design see [docs/architecture.md](docs/architecture.md); for the reasons
 
 | Check | Result |
 |---|---|
-| pytest, Python 3.12 | 454 passed |
+| pytest, Python 3.12 | 460 passed, 11 modules or tests skipped because of missing packages |
 | pytest, Python 3.13 with Gradio 6 | 437 passed, 9 skipped because of missing packages |
 | Integration suites with Transformers, Hub, Datasets, ONNX, Trackio, Gradio 5, FastRTC | 49 passed |
-| Vitest: dashboard / client | 23 / 36 passed |
-| Playwright, Chromium, three viewports, light and dark | 51 passed |
+| ONNX and Hub suites with real packages, Python 3.13 | 14 passed |
+| Vitest: dashboard / client | 25 / 36 passed |
+| Playwright, Chromium, three viewports, light and dark | 55 passed |
 | Ruff, mypy strict, ESLint, Prettier, `tsc`, generated types | clean |
 | Documentation build, strict | clean |
 | Wheel in clean environments: core only and `[ui]` | works |
@@ -40,6 +41,16 @@ separate environments.
 Checked by hand with real models from the Hub: MobileNetV2 on a photo, Whisper tiny on a speech
 recording, SmolLM2-135M on a question, and the code of the Hugging Face tutorial.
 
+YOLOS-tiny was run next to its 8-bit version on a 5-second WebM clip made from one photo, in the
+Playground and then on the Replay page (60 frames, 320 pixels, 4 shared CPU cores):
+
+- 40 of 60 outputs differ with the default tolerances, 11 of them in the labels.
+- The 8-bit version was not reliably faster on this processor, only smaller.
+- The investigation named no cause for these differences. For a deliberately broken preprocessing
+  step it named brightness only with a comparator that looks at confident labels; with the default
+  tolerances every frame differed, so there was nothing to compare. See
+  [Custom comparison](docs/guides/replay.md#custom-comparison).
+
 ## Not verified
 
 - macOS and Windows beyond the automated tests in CI.
@@ -47,7 +58,8 @@ recording, SmolLM2-135M on a question, and the code of the Hugging Face tutorial
 - GPUs. Device memory is reported when PyTorch provides it; no GPU was available.
 - Physical cameras and microphones. The browser tests use Chromium's simulated devices.
 - WebRTC across a real network, and TURN servers.
-- Firefox and Safari.
+- Firefox and Safari, also for reading video files.
+- MP4 files in the Playground. The test browser has no H.264 decoder; WebM was tested.
 - Ownership of the `@streamlens` scope on npm.
 
 ## Defects found in the review
@@ -95,6 +107,11 @@ Each has a regression test.
 - `compare(limit=n)` read one example more than `n`.
 - The `ci-passed` check succeeded although matrix jobs had failed, whenever another job of the matrix
   never got a machine. It now checks every job of the run.
+
+### Found while adding real models
+
+- A camera sent to a stream declared as `input="image"` or `"video"` was recorded with its raw images
+  although the person had not agreed. Consent is now needed for all live images and audio.
 
 ## Known limits
 

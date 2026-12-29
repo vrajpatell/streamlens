@@ -28,6 +28,11 @@ def main() -> None:
             time.sleep(0.08)
             return list(frame.shape)
 
+        @app.stream(input="audio", output="json")
+        def chunk_length(chunk: sl.AudioChunk) -> float:
+            """Length of the chunk in seconds."""
+            return chunk.duration
+
         @app.stream(input="microphone", output="audio")
         def echo_audio(chunk: sl.AudioChunk) -> sl.AudioChunk:
             """Returns the audio unchanged."""

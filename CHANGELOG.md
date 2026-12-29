@@ -19,8 +19,11 @@ First release candidate, planned as `0.1.0a1`.
 - `compare` and `benchmark` with warmup, repeated trials, and Markdown and JSON reports.
 - FastAPI server with a versioned WebSocket protocol and reconnection.
 - Dashboard: Playground, Sessions, Replay, Compare, Performance, Console.
+- Playground sources: camera, microphone, generated data, text, recorded sessions, and video files,
+  which the browser decodes. A second stream can run on the same inputs, side by side.
 - TypeScript client `@streamlens/client`.
 - Integrations: Transformers, Hub, Datasets, Gradio, FastRTC, Trackio, ONNX Runtime.
+- Object detection with ONNX Runtime and without PyTorch: `load_detector` and `draw_detections`.
 - Read-only MCP server.
 - Plugins for inputs, renderers, model adapters, metrics, trackers, comparators, stages, and
   storage backends.

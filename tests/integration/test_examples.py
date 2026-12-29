@@ -50,6 +50,10 @@ def test_offline_parts_of_the_model_examples() -> None:
     with sl.record("t") as recording:
         [answer] = recording.run(text.get("scripted"), source=["a b"]).frames()
     assert answer.output == "You wrote: a b "
+    detection = load("12_object_detection.py")["build"]()
+    with sl.record("d") as recording:
+        found = recording.run(detection.get("shapes"), source=sl.SyntheticFrames(1))
+    assert next(found.frames()).output[0]["box"]
 
 
 def test_regression_detective(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:

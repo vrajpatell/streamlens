@@ -273,13 +273,15 @@ def test_processor_annotations_and_errors_are_stored(store: sl.Store) -> None:
     assert broken.first_divergence == 1
 
 
-async def _live(store: sl.Store, output: str, **options: Any) -> sl.Session:
+async def _live(
+    store: sl.Store, output: str, kind: str = "webcam", value: Any = None, **options: Any
+) -> sl.Session:
     app = sl.App()
-    app.stream(lambda f: f if output == "image" else {"x": 1.0}, name="cam", input="webcam",
+    app.stream(lambda f: f if output == "image" else {"x": 1.0}, name="cam", input=kind,
                output=output)  # type: ignore[arg-type]  # fmt: skip
     recorder = Recorder(store, "live", kind="live", **options)
     async with app.open_session("cam", sinks=[recorder]) as session:
-        await session.submit(np.zeros((32, 32, 3), np.uint8))
+        await session.submit(np.zeros((32, 32, 3), np.uint8) if value is None else value)
         await session.drain()
     app.close()
     return sl.load_session("live", store=store)
@@ -297,6 +299,16 @@ async def test_camera_media_is_never_stored_without_consent(store: sl.Store) -> 
         await session.areplay(baseline)
     with pytest.raises(ConsentRequiredError):
         await _live(store, "image", record_inputs=True)
+
+
+@pytest.mark.parametrize("kind", ["image", "video", "microphone", "audio"])
+async def test_live_media_needs_consent_for_every_input_kind(store: sl.Store, kind: str) -> None:
+    audio = kind in ("microphone", "audio")
+    value = sl.AudioChunk(np.zeros(160, np.float32), 16000) if audio else None
+    session = await _live(store, "json", kind, value)
+    [frame] = session.frames()
+    assert not session.record.inputs_recorded and frame.input is None
+    assert frame.output == {"x": 1.0}
 
 
 async def test_camera_media_is_stored_with_consent(store: sl.Store) -> None:

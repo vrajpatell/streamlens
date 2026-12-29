@@ -32,8 +32,9 @@ database plus a directory of payload files. Nothing leaves the machine.
 
 ## Privacy
 
-Camera and microphone data is personal. Recording a live device stores predictions, text, and
-timings, but no raw media, unless you state consent:
+Camera and microphone data is personal, and so are many video files. Recording images or audio that
+a browser or another client sends stores predictions, text, and timings, but no raw media, unless
+you state consent. This holds for every kind of stream, also `input="image"`:
 
 ```python
 from streamlens.errors import ConsentRequiredError

@@ -18,9 +18,6 @@ InputKind = Literal["webcam", "image", "video", "microphone", "audio", "text", "
 OutputKind = Literal["image", "predictions", "audio", "text", "json", "tensor"]
 PayloadKind = Literal["image", "audio", "text", "json", "tensor", "predictions"]
 
-#: Inputs captured from a person's devices. Never persisted without explicit consent.
-LIVE_KINDS: frozenset[str] = frozenset({"webcam", "microphone"})
-
 #: The payload family that each declared input kind delivers to the processor.
 PAYLOAD_OF_INPUT: dict[str, PayloadKind] = {
     "webcam": "image",

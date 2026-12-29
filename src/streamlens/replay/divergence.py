@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import inspect
 import math
-from collections.abc import Callable, Iterable, Iterator
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -34,6 +34,11 @@ class Tolerance:
     confidence: float = 0.05
     #: Minimum intersection over union for two boxes to count as the same detection.
     box_iou: float = 0.9
+    #: Score from which the model reports a detection. One that only one run reports counts as a
+    #: change if its score exceeds this by more than ``confidence``; otherwise a tiny change of the
+    #: score would look like a lost object. By default the ``score_threshold`` recorded with
+    #: the baseline model, if any.
+    min_score: float | None = None
     #: Median processing time may grow by this fraction ...
     latency: float = 0.25
     #: ... and by at least this many milliseconds, over at least ``min_samples`` frames.
@@ -52,6 +57,13 @@ class Tolerance:
             if value < 0:
                 raise ConfigurationError(f"Tolerance '{name}' must not be negative.")
         return cls(**values)
+
+    def for_model(self, model: Mapping[str, Any]) -> Tolerance:
+        """Fill in ``min_score`` from the recorded description of the baseline model."""
+        threshold = (model.get("params") or {}).get("score_threshold")
+        if self.min_score is not None or type(threshold) not in (int, float):
+            return self
+        return replace(self, min_score=threshold)
 
 
 @dataclass(frozen=True)
@@ -104,7 +116,8 @@ def _compare_predictions(
         return _compare_detections(baseline, candidate, tol)
     first, second = _top(baseline), _top(candidate)
     if first is None or second is None:
-        if first is second:
+        only = second if first is None else first
+        if only is None or _borderline(only, tol):
             return None, None
         gained = first is None
         label = (second if gained else first)["label"]  # type: ignore[index]
@@ -172,9 +185,13 @@ def _compare_detections(
     largest: float | None = None
     for i, expected in enumerate(baseline):
         if i not in pairs:
+            if _borderline(expected, tol):
+                continue
             differences.append(Difference("label", f"detection '{expected['label']}' disappeared"))
             continue
         found = candidate[pairs[i]]
+        if overlaps[i, pairs[i]] == 0 and _borderline(expected, tol) and _borderline(found, tol):
+            continue  # two objects that do not touch, each barely reported by one run only
         moved = _box_change(expected, found, tol)
         if moved is not None:
             differences.append(moved)
@@ -189,9 +206,17 @@ def _compare_detections(
     differences += [
         Difference("label", f"detection '{found['label']}' appeared")
         for j, found in enumerate(candidate)
-        if j not in taken
+        if j not in taken and not _borderline(found, tol)
     ]
     return next(iter(differences), None), largest
+
+
+def _borderline(prediction: dict[str, Any], tol: Tolerance) -> bool:
+    """Whether missing it in the other run can be a score change within the tolerance."""
+    score = prediction.get("score")
+    if tol.min_score is None or score is None:
+        return False
+    return bool(score - tol.min_score <= tol.confidence)
 
 
 def _corners(box: Any) -> tuple[float, float, float, float] | None:
@@ -544,6 +569,6 @@ def diff_sessions(
         kind=baseline.record.output_kind,
         baseline_name=baseline.name,
         candidate_name=candidate.name,
-        tolerance=tolerance or Tolerance.build(**options),
+        tolerance=(tolerance or Tolerance.build(**options)).for_model(baseline.record.model),
         comparator=comparator,
     )

@@ -239,3 +239,41 @@ def test_numbers_that_neither_run_has_do_not_split_a_range() -> None:
     sampled = range(0, 10, 2)
     report = diff_frames([frame(i) for i in sampled], [frame(i, 2) for i in sampled], kind="json")
     assert report.divergent_ranges == [(0, 8)]
+
+
+def test_detections_at_the_threshold_do_not_count_as_lost() -> None:
+    def seen(score: float, box: dict[str, int] = BOX) -> dict[str, object]:
+        return {"label": "cat", "score": score, "box": box}
+
+    tolerance = Tolerance(min_score=0.5)
+    steady, faint, clear = seen(0.9), seen(0.52, FAR), seen(0.6, FAR)
+    for a, b in (
+        ([steady, faint], [steady]),
+        ([steady], [steady, faint]),
+        ([faint], []),
+        ([], [faint]),
+    ):
+        assert compare_outputs("predictions", a, b)[0] is not None
+        assert compare_outputs("predictions", a, b, tolerance)[0] is None
+    for a, b in (
+        ([steady, clear], [steady]),
+        ([steady], [steady, clear]),
+        ([clear], []),
+        ([], [clear]),
+    ):
+        difference, _ = compare_outputs("predictions", a, b, tolerance)
+        assert difference is not None and difference.kind == "label"
+    # Two objects in different places, each of them reported by one run only.
+    a, b = (
+        [steady, faint],
+        [steady, {**faint, "box": {**FAR, "xmin": FAR["xmax"] + 1, "xmax": FAR["xmax"] + 9}}],
+    )
+    assert compare_outputs("predictions", a, b, tolerance)[0] is None
+
+
+def test_the_threshold_comes_from_the_baseline_model() -> None:
+    model = {"name": "detector", "params": {"score_threshold": 0.4}}
+    assert Tolerance().for_model(model).min_score == 0.4
+    assert Tolerance(min_score=0.0).for_model(model).min_score == 0.0
+    for other in ({}, {"params": {}}, {"params": None}, {"params": {"score_threshold": True}}):
+        assert Tolerance().for_model(other).min_score is None
