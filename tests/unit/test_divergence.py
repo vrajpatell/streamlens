@@ -277,3 +277,45 @@ def test_the_threshold_comes_from_the_baseline_model() -> None:
     assert Tolerance(min_score=0.0).for_model(model).min_score == 0.0
     for other in ({}, {"params": {}}, {"params": None}, {"params": {"score_threshold": True}}):
         assert Tolerance().for_model(other).min_score is None
+
+
+def test_only_labels_above_a_score() -> None:
+    def seen(label: str, score: float | None, box: dict[str, int] = BOX) -> dict[str, object]:
+        return {"label": label, "score": score, "box": box}
+
+    tolerance = Tolerance(labels_above=0.7)
+    cat, dog = seen("cat", 0.9), seen("dog", 0.8)
+    for same in (
+        [seen("cat", 0.75, FAR), dog],  # another score and place
+        [cat, cat, dog],  # another number
+        [cat, dog, seen("bird", 0.7)],  # not above the limit
+    ):
+        assert compare_outputs("predictions", [cat, dog], same)[0] is not None
+        assert compare_outputs("predictions", [cat, dog], same, tolerance)[0] is None
+    for a, b, message in (
+        ([cat, dog], [cat], "label 'dog' is no longer above 0.7"),
+        ([cat], [cat, dog], "label 'dog' is now above 0.7"),
+        ([cat, dog], [cat, seen("dog", 0.6)], "label 'dog' is no longer above 0.7"),
+        ([cat], [], "label 'cat' is no longer above 0.7"),
+        ([cat, dog], [], "label 'cat' is no longer above 0.7"),  # the clearest one
+        ([seen("cat", None)], [dog], "label 'cat' became 'dog'"),
+    ):
+        difference, _ = compare_outputs("predictions", a, b, tolerance)
+        assert difference is not None
+        assert (difference.kind, difference.message) == ("label", message)
+    # Crossing the limit by less than the allowed change of a score.
+    a, b = [seen("cat", 0.72)], [seen("cat", 0.68)]
+    difference, delta = compare_outputs("predictions", a, b, tolerance)
+    assert difference is None and delta == pytest.approx(0.04)
+    # What the model itself did not report can have scored up to its own threshold.
+    known = Tolerance(labels_above=0.7, min_score=0.7)
+    assert compare_outputs("predictions", [seen("cat", 0.72)], [], known)[0] is None
+    assert compare_outputs("predictions", [cat], [], known)[0] is not None
+
+
+def test_labels_above_needs_predictions() -> None:
+    tolerance = Tolerance(labels_above=0.7)
+    with pytest.raises(ConfigurationError, match="only for predictions"):
+        diff_frames([frame(0)], [frame(0)], kind="json", tolerance=tolerance)
+    with pytest.raises(ConfigurationError, match="not together with a comparator"):
+        diff_frames([], [], kind="predictions", tolerance=tolerance, comparator=lambda a, b: True)

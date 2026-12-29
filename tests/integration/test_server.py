@@ -580,6 +580,14 @@ def test_seeded_demo_and_model_comparison(api: httpx.Client, server: Any) -> Non
     text = api.get("/api/investigate/report.md", params=pair)
     assert "treats dark images differently" in text.text
     assert "investigation.md" in text.headers["content-disposition"]
+    labels = {**pair, "labels_above": 0.5}
+    report = api.get("/api/compare", params=labels).json()
+    assert report["tolerance"]["labels_above"] == 0.5 and report["divergent"] == 180
+    for path in ("compare", "investigate"):
+        assert "score above 0.5 were" in api.get(f"/api/{path}/report.md", params=labels).text
+    job = finish_job(api, api.post("/api/investigations", json=labels))
+    assert job["result"]["labels_above"] == 0.5
+    assert api.get("/api/compare", params={**pair, "labels_above": -1}).status_code == 422
     job = finish_job(api, api.post("/api/investigations", json=pair))
     assert job["result"]["suspicions"][0]["experiment"]["outcome"] == "supported"
     assert "Test: supported" in api.get(f"/api/jobs/{job['id']}/report.md").text

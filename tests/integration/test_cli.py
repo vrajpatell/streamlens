@@ -102,6 +102,9 @@ def test_replay_and_compare_find_the_regression(
     assert "| 5 | label |" in report.read_text()
     assert main(["compare", session_id, data["replay_id"]]) == 3
     assert main(["compare", session_id, data["replay_id"], "--confidence", "-1"]) == 2
+    capsys.readouterr()
+    main(["compare", session_id, data["replay_id"], "--labels-above", "0.5"])
+    assert "only labels with a score above 0.5 were compared" in capsys.readouterr().out
     code, data = run(
         capsys, "compare", "good", "bad", "--app", app_file, "--source", "synthetic:frames=10"
     )

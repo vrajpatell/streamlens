@@ -257,6 +257,25 @@ test("find and test the cause of a regression", async ({ page }) => {
   expect(report).toContain("### Regression test");
 });
 
+test("compare only the labels above a score", async ({ page }) => {
+  await page.goto("/#/replay");
+  await page.getByLabel("What to compare").selectOption("Only labels scored above 0.7");
+  await expect(
+    page.getByText(/180 of 300 outputs differ.*label 'square' became 'nothing'/),
+  ).toBeVisible();
+  await expect(page.getByText("The candidate treats dark images differently")).toBeVisible();
+  await page.getByRole("button", { name: "Test causes" }).click();
+  await expect(page.getByText("Test: supported")).toBeVisible();
+  for (const name of ["Download report", "Download investigation"]) {
+    const download = page.waitForEvent("download");
+    await page.getByRole("link", { name }).click();
+    const report = await readFile(await (await download).path(), "utf8");
+    expect(report).toContain("Only labels with a score above 0.7 were compared.");
+  }
+  await page.reload(); // the choice is part of the address
+  await expect(page.getByLabel("What to compare")).toHaveValue("0.7");
+});
+
 test("replay a session through another stream", async ({ page }) => {
   await page.goto("/#/replay");
   await page.getByLabel("Baseline session").selectOption("demo-regression");

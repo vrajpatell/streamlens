@@ -99,6 +99,23 @@ and 0.49 in the other seems to vanish. `min_score` is that threshold: a detectio
 reports counts when its score exceeds it by more than `confidence`. Models from
 [`load_detector`](../tutorials/hugging-face.md#detect-objects) set it themselves.
 
+### Compare only the labels
+
+Real object detectors move boxes and change the scores of faint objects in almost every frame, even
+when nothing important changed. If nearly all frames differ, an investigation has nothing to compare
+them with. `labels_above` compares only *which* labels score higher than a limit:
+
+```python
+result = session.replay(classify_shapes_fixed, tolerance=Tolerance(labels_above=0.7))
+```
+
+Scores, boxes, and the number of objects with the same label are then ignored. A label counts as
+changed when it is above the limit in one run only, and its best score differs by more than
+`confidence`. In the dashboard, choose the limit under **What to compare** on the Replay page. On the
+command line, use `--labels-above 0.7`.
+
+What is left out is really left out: a second person who disappears from a picture goes unnoticed.
+
 ## Custom comparison
 
 ```python
@@ -110,23 +127,6 @@ result = session.replay(classify_shapes_fixed, comparator=same_top_label)
 ```
 
 A comparator returns `True` for equal, `False` or a message for different, or an `sl.Difference`.
-
-Real object detectors need one more often than others. Small changes of the input move boxes and
-scores of faint objects in almost every frame, and when nearly every frame differs, an investigation
-has nothing to compare them with. Compare what your application relies on, for example the objects
-found with confidence:
-
-```python
-def confident_labels(predictions):
-    return {p["label"] for p in predictions if p["score"] > 0.7}
-
-
-def same_objects(baseline, candidate):
-    return confident_labels(baseline) == confident_labels(candidate)
-
-
-result = session.replay(classify_shapes_fixed, comparator=same_objects)
-```
 
 ## Why a replay can differ with the same model
 

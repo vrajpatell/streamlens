@@ -152,6 +152,7 @@ export interface Investigation {
   compared: number;
   divergent: number;
   first_divergence: number | null;
+  labels_above: number | null;
   reasons: string[];
   suspicions: Suspicion[];
   patterns: Pattern[];
@@ -167,6 +168,7 @@ export interface InvestigationRequest {
   baseline: string;
   candidate: string;
   confidence?: number | null;
+  labels_above?: number | null;
 }
 
 export interface Job {

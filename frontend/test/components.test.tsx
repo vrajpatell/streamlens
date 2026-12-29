@@ -185,6 +185,7 @@ describe("Findings", () => {
     compared: 20,
     divergent: 10,
     first_divergence: 10,
+    labels_above: null,
     reasons: [],
     suspicions: [],
     patterns: [{ change: "the text differs", frames: 10, first: 10 }],

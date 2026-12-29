@@ -71,6 +71,14 @@ async function request<T>(
 
 const id = encodeURIComponent;
 
+/** Two recorded sessions, and how to compare them. */
+export interface Comparison {
+  baseline: string;
+  candidate: string;
+  /** Compare only labels with a score above this; everything if undefined. */
+  labels_above?: number | undefined;
+}
+
 export const api = {
   info: (signal?: AbortSignal) => request<ServerInfo>("GET", "/info", { signal }),
   live: (signal?: AbortSignal) => request<LiveOverview>("GET", "/live", { signal }),
@@ -104,12 +112,11 @@ export const api = {
     form.append("file", file);
     return request<SessionRecord>("POST", "/sessions/import", { form });
   },
-  compare: (baseline: string, candidate: string, signal?: AbortSignal) =>
-    request<RegressionReport>("GET", "/compare", { query: { baseline, candidate }, signal }),
-  investigate: (baseline: string, candidate: string, signal?: AbortSignal) =>
-    request<Investigation>("GET", "/investigate", { query: { baseline, candidate }, signal }),
-  testCauses: (baseline: string, candidate: string) =>
-    request<Job>("POST", "/investigations", { json: { baseline, candidate } }),
+  compare: (query: Comparison, signal?: AbortSignal) =>
+    request<RegressionReport>("GET", "/compare", { query: { ...query }, signal }),
+  investigate: (query: Comparison, signal?: AbortSignal) =>
+    request<Investigation>("GET", "/investigate", { query: { ...query }, signal }),
+  testCauses: (json: Comparison) => request<Job>("POST", "/investigations", { json }),
   replay: (session: string, body: ReplayRequest) =>
     request<Job>("POST", `/sessions/${id(session)}/replays`, { json: body }),
   compareModels: (body: CompareRequest) => request<Job>("POST", "/comparisons", { json: body }),

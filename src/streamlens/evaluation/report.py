@@ -92,11 +92,19 @@ def comparison_text(report: ComparisonReport) -> str:
     return "\n".join(parts)
 
 
+def _scope(labels_above: float | None) -> list[str]:
+    """What a comparison left out."""
+    if labels_above is None:
+        return []
+    return [f"only labels with a score above {labels_above:g} were compared"]
+
+
 def regression_text(report: RegressionReport) -> str:
     lines = [f"{report.candidate} vs {report.baseline}: {report.verdict.upper()}"]
     lines += [f"  - {reason}" for reason in report.reasons]
     if not report.reasons:
         lines.append(f"  - all {report.compared} compared outputs match within tolerance")
+    lines += [f"  - {note}" for note in _scope(report.tolerance.get("labels_above"))]
     if report.skipped:
         lines.append(f"  - {report.skipped} frames could not be compared")
     return "\n".join(lines)
@@ -112,6 +120,9 @@ def regression_markdown(report: RegressionReport) -> str:
     ]
     if not report.reasons:
         lines.append(f"- All {report.compared} compared outputs match within tolerance.")
+    lines += [
+        f"- {note[0].upper()}{note[1:]}." for note in _scope(report.tolerance.get("labels_above"))
+    ]
     facts = [
         ("Compared frames", report.compared),
         ("Divergent frames", report.divergent),
@@ -167,6 +178,7 @@ def _suspicion_lines(suspicion: Suspicion) -> list[str]:
 def investigation_text(report: Investigation) -> str:
     lines = [f"{report.candidate} vs {report.baseline}: {report.verdict.upper()}"]
     lines += [f"  - {reason}" for reason in report.reasons]
+    lines += [f"  - {note}" for note in _scope(report.labels_above)]
     if report.suspicions:
         lines += ["", "Possible causes, most likely first:"]
     for number, suspicion in enumerate(report.suspicions, 1):
@@ -193,6 +205,8 @@ def _frames(count: int) -> str:
 def investigation_markdown(report: Investigation) -> str:
     """The investigation as a section that can stand alone or follow a regression report."""
     lines = [f"## Why {report.candidate} differs from {report.baseline}", ""]
+    for note in _scope(report.labels_above):
+        lines += [f"{note[0].upper()}{note[1:]}.", ""]
     if not report.divergent and not report.suspicions:
         return "\n".join([*lines, f"Nothing to explain; the verdict is {report.verdict}.", ""])
     if report.suspicions:
@@ -241,6 +255,9 @@ def investigation_markdown(report: Investigation) -> str:
 
 def _regression_test(report: Investigation) -> list[str]:
     frames = ", ".join(map(str, report.examples))
+    options = "start=frame, end=frame + 1, record=False"
+    if report.labels_above is not None:
+        options += f", tolerance=sl.Tolerance(labels_above={report.labels_above:g})"
     return [
         "If the baseline is right, this test keeps the change from coming back. It needs a bundle "
         "of the baseline from `streamlens export`, and your model in place of `my_app.model`.",
@@ -254,7 +271,7 @@ def _regression_test(report: Investigation) -> list[str]:
         f'@pytest.mark.parametrize("frame", [{frames}])',
         "def test_answers_like_the_baseline(frame, tmp_path):",
         '    session = sl.import_bundle("baseline.slens", store=tmp_path)',
-        "    result = session.replay(model, start=frame, end=frame + 1, record=False)",
+        f"    result = session.replay(model, {options})",
         "    assert result.report.divergent == 0, result.report.reasons",
         "```",
     ]

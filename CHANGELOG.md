@@ -14,6 +14,7 @@ First release candidate, planned as `0.1.0a1`.
 - Recording to a local SQLite store, `.slens` bundles, integrity checks, and retention.
 - Replay at full or original speed, by range, or frame by frame, with first divergence, tolerances,
   and the verdicts `match`, `changed`, `regression`, and `inconclusive`.
+- Comparison of only the labels above a score, for object detectors: `Tolerance(labels_above=...)`.
 - Investigation of a change: what sets the changed frames apart, and experiments that test
   brightness, contrast, and loudness as a cause.
 - `compare` and `benchmark` with warmup, repeated trials, and Markdown and JSON reports.

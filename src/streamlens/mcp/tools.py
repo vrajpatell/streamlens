@@ -87,20 +87,31 @@ class Inspector:
         }
 
     def compare_runs(
-        self, baseline: str, candidate: str, confidence_tolerance: float | None = None
+        self,
+        baseline: str,
+        candidate: str,
+        confidence_tolerance: float | None = None,
+        labels_above: float | None = None,
     ) -> dict[str, Any]:
-        """Compare two sessions recorded from the same inputs, frame by frame."""
-        report = self._diff(baseline, candidate, confidence_tolerance)
+        """Compare two sessions recorded from the same inputs, frame by frame.
+
+        For object detectors, `labels_above=0.7` compares only which labels score higher than that.
+        """
+        report = self._diff(baseline, candidate, _tolerance(confidence_tolerance, labels_above))
         data = report.model_dump(mode="json")
         data["divergences"] = [_divergence(d) for d in data["divergences"][:10]]
         data["first_divergence"] = _divergence(data["first_divergence"])
         return data
 
     def find_first_divergence(
-        self, baseline: str, candidate: str, confidence_tolerance: float | None = None
+        self,
+        baseline: str,
+        candidate: str,
+        confidence_tolerance: float | None = None,
+        labels_above: float | None = None,
     ) -> dict[str, Any]:
         """The earliest frame where the candidate's output differs from the baseline's."""
-        report = self._diff(baseline, candidate, confidence_tolerance)
+        report = self._diff(baseline, candidate, _tolerance(confidence_tolerance, labels_above))
         first = report.first_divergence
         return {
             "diverged": first is not None,
@@ -110,7 +121,11 @@ class Inspector:
         }
 
     def investigate_regression(
-        self, baseline: str, candidate: str, confidence_tolerance: float | None = None
+        self,
+        baseline: str,
+        candidate: str,
+        confidence_tolerance: float | None = None,
+        labels_above: float | None = None,
     ) -> dict[str, Any]:
         """What sets the frames that changed apart from the others, and possible causes.
 
@@ -118,7 +133,7 @@ class Inspector:
         `streamlens investigate BASELINE CANDIDATE --app APP.PY`.
         """
         report = self._session(baseline).investigate(
-            self._session(candidate), tolerance=_tolerance(confidence_tolerance)
+            self._session(candidate), tolerance=_tolerance(confidence_tolerance, labels_above)
         )
         data = report.model_dump(mode="json", exclude={"factors": {"__all__": {"points"}}})
         for part in ("patterns", "settings"):
@@ -168,13 +183,11 @@ class Inspector:
             "results": rows,
         }
 
-    def _diff(
-        self, baseline: str, candidate: str, confidence_tolerance: float | None
-    ) -> RegressionReport:
+    def _diff(self, baseline: str, candidate: str, tolerance: Tolerance) -> RegressionReport:
         return diff_sessions(
             self._session(baseline),
             self._session(candidate),
-            tolerance=_tolerance(confidence_tolerance),
+            tolerance=tolerance,
         )
 
 
@@ -191,8 +204,9 @@ TOOLS = (
 )
 
 
-def _tolerance(confidence: float | None) -> Tolerance:
-    return Tolerance() if confidence is None else Tolerance.build(confidence=confidence)
+def _tolerance(confidence: float | None, labels_above: float | None) -> Tolerance:
+    given = {"confidence": confidence, "labels_above": labels_above}
+    return Tolerance.build(**{name: value for name, value in given.items() if value is not None})
 
 
 def _clamp(limit: int) -> int:

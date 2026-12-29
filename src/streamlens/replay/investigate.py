@@ -155,6 +155,8 @@ class Investigation(BaseModel):
     compared: int
     divergent: int
     first_divergence: int | None = None
+    #: If set, only labels with a score above this were compared.
+    labels_above: float | None = None
     reasons: list[str] = Field(default_factory=list)
     #: Most likely first.
     suspicions: list[Suspicion] = Field(default_factory=list)
@@ -567,6 +569,7 @@ def _analyse(
         compared=report.compared,
         divergent=report.divergent,
         first_divergence=first,
+        labels_above=tolerance.labels_above,
         reasons=report.reasons,
         patterns=patterns,
         examples=sorted({p.first for p in patterns[:5]}),
@@ -604,6 +607,12 @@ def _explain(
     """Look for properties that only the changed frames have."""
     limits = result.limits
     changed, unchanged = list(evidence.changed), evidence.unchanged
+    if result.labels_above is None and {"confidence", "box"} & set(evidence.changed.values()):
+        limits.append(
+            "Changed scores and boxes count too. To leave them out, compare only labels above a "
+            "score: labels_above in Python, --labels-above on the command line, or 'What to "
+            "compare' in the dashboard."
+        )
     if min(len(changed), len(unchanged)) < MIN_GROUP:
         limits.append(
             f"{len(changed)} frames changed and {len(unchanged)} did not. At least {MIN_GROUP} of "

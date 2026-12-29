@@ -216,6 +216,10 @@ def _app_options(parser: Any) -> None:
 def _tolerance_options(parser: Any) -> None:
     group = parser.add_argument_group("tolerances")
     group.add_argument("--confidence", type=float, help="allowed score change (default 0.05)")
+    group.add_argument(
+        "--labels-above", type=float, metavar="SCORE",
+        help="compare only which labels score higher than this, not scores or boxes",
+    )  # fmt: skip
     group.add_argument("--absolute", type=float, help="absolute numeric tolerance")
     group.add_argument("--relative", type=float, help="relative numeric tolerance")
     group.add_argument("--latency", type=float, help="allowed median growth (default 0.25)")
@@ -490,7 +494,7 @@ def _sessions_prune(args: argparse.Namespace) -> int:
 def _tolerances(args: argparse.Namespace) -> Any:
     from streamlens.replay import Tolerance
 
-    names = ("confidence", "absolute", "relative", "latency")
+    names = ("confidence", "labels_above", "absolute", "relative", "latency")
     return Tolerance.build(**{n: v for n in names if (v := getattr(args, n)) is not None})
 
 

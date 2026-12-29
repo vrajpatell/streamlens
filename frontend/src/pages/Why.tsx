@@ -25,17 +25,20 @@ export function Why({
   info,
   baseline,
   candidate,
+  labelsAbove,
   seq,
   onSelect,
 }: {
   info: ServerInfo;
   baseline: SessionRecord;
   candidate: SessionRecord;
+  labelsAbove: number | undefined;
   seq: number;
   onSelect: (seq: number) => void;
 }) {
-  const { data, error, reload } = useLoad(`why ${baseline.id} ${candidate.id}`, (signal) =>
-    api.investigate(baseline.id, candidate.id, signal),
+  const query = { baseline: baseline.id, candidate: candidate.id, labels_above: labelsAbove };
+  const { data, error, reload } = useLoad(`why ${JSON.stringify(query)}`, (signal) =>
+    api.investigate(query, signal),
   );
   const [jobId, setJobId] = useState<string | null>(null);
   const action = useAction();
@@ -59,9 +62,7 @@ export function Why({
               disabled={running}
               title={`Correct the suspected property and run ${candidate.stream} again`}
               onClick={() =>
-                void action.run(async () =>
-                  setJobId((await api.testCauses(baseline.id, candidate.id)).id),
-                )
+                void action.run(async () => setJobId((await api.testCauses(query)).id))
               }
             >
               {running ? "Testing…" : "Test causes"}
@@ -72,10 +73,7 @@ export function Why({
             href={
               tested && jobId
                 ? url(`/jobs/${encodeURIComponent(jobId)}/report.md`)
-                : url("/investigate/report.md", {
-                    baseline: baseline.id,
-                    candidate: candidate.id,
-                  })
+                : url("/investigate/report.md", query)
             }
           >
             Download investigation
@@ -117,7 +115,11 @@ export function Findings({
             ))}
           </ol>
         ) : (
-          <p className="max-w-[75ch]">{report.limits.at(-1) ?? "No cause was found."}</p>
+          <div className="flex max-w-[75ch] flex-col gap-1">
+            {(report.limits.length > 0 ? report.limits : ["No cause was found."]).map((limit) => (
+              <p key={limit}>{limit}</p>
+            ))}
+          </div>
         )}
         {shown && <FactorChart factor={shown} seq={seq} onSelect={onSelect} />}
       </div>
