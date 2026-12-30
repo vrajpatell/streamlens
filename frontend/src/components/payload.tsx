@@ -2,6 +2,7 @@ import type { Media } from "@streamlens/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PayloadRef } from "../generated/api";
 import { api, mediaPath, url } from "../lib/api";
+import { samplesOf } from "../lib/audio";
 import { useLoad } from "../lib/hooks";
 import { boxOf, isPredictions, type PredictionItem } from "../lib/predictions";
 import { ErrorNote } from "./ui";
@@ -70,6 +71,38 @@ export function MediaCanvas({ media, label }: { media: Media | undefined; label:
     };
   }, [media]);
   return <canvas ref={canvas} role="img" aria-label={label} className={frameClass} />;
+}
+
+/** Loudness of the latest chunks of audio as bars, the newest on the right. */
+export function Loudness({ levels, name }: { levels: number[]; name: string }) {
+  const shown = levels.slice(-60);
+  const height = (level: number): number => Math.max(1, ((level + 80) / 80) * 100);
+  return (
+    <div className="flex flex-col gap-2">
+      <svg
+        viewBox="0 0 60 100"
+        preserveAspectRatio="none"
+        className="h-24 w-full border-b border-line-strong"
+        role="img"
+        aria-label="Loudness of the latest input"
+      >
+        {shown.map((level, i) => (
+          <rect
+            key={i}
+            x={60 - shown.length + i + 0.15}
+            y={100 - height(level)}
+            width={0.7}
+            height={height(level)}
+            fill="var(--baseline)"
+          />
+        ))}
+      </svg>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <span className="break-words text-soft">{name}</span>
+        <span className="num">{(levels.at(-1) ?? 0).toFixed(1)} dB</span>
+      </div>
+    </div>
+  );
 }
 
 /** The boxes of a prediction on the image that it describes. The list below it has the text. */
@@ -196,10 +229,9 @@ export function useAudioPlayer(enabled: boolean): (media: Media, sampleRate: num
     const playing = output.current;
     const context = playing?.context;
     if (!playing || !context || media.data.length < 2) return;
-    const view = new DataView(media.data.buffer, media.data.byteOffset, media.data.byteLength);
-    const buffer = context.createBuffer(1, Math.floor(view.byteLength / 2), sampleRate);
-    const channel = buffer.getChannelData(0);
-    for (let i = 0; i < channel.length; i++) channel[i] = view.getInt16(i * 2, true) / 32768;
+    const samples = samplesOf(media);
+    const buffer = context.createBuffer(1, samples.length, sampleRate);
+    buffer.copyToChannel(samples, 0);
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(context.destination);

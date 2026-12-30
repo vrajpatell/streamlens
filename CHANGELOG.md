@@ -22,7 +22,10 @@ First release candidate, planned as `0.1.0a1`.
 - Dashboard: Playground, Sessions, Replay, Compare, Performance, Console.
 - Playground sources: camera, microphone, generated data, text, recorded sessions, and video files,
   which the browser decodes. A second stream can run on the same inputs, side by side.
-- TypeScript client `@streamlens/client`.
+- Playground on slow connections: camera frames are skipped and made smaller instead of queued, so
+  that results stay current, and a message says so.
+- Microphone in the Playground: choice of the device, its loudness, and a warning if it is silent.
+- TypeScript client `@streamlens/client`, with `ping()` to learn what the server has received.
 - Integrations: Transformers, Hub, Datasets, Gradio, FastRTC, Trackio, ONNX Runtime.
 - Object detection with ONNX Runtime and without PyTorch: `load_detector` and `draw_detections`.
 - Read-only MCP server.

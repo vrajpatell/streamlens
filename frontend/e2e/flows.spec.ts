@@ -135,6 +135,50 @@ test("stream the microphone", async ({ page }) => {
   await page.getByRole("button", { name: "Start" }).click();
   await expect(page.getByText(/rms_db/)).toBeVisible();
   await expect(readout(page, "Results per second")).toHaveText(/^[5-9]|^1\d/);
+  await expect(page.getByRole("img", { name: "Loudness of the latest input" })).toBeVisible();
+  await expect(page.getByText("Fake Default Audio Input", { exact: true })).toBeVisible();
+  await expect(page.getByText(/delivers only silence/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Stop" }).click();
+
+  const choice = page.getByLabel("Microphone");
+  await choice.selectOption("Fake Audio Input 1");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.locator("span", { hasText: /^Fake Audio Input 1$/ })).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+});
+
+test("say so when the microphone is silent", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () =>
+      Promise.resolve(new AudioContext().createMediaStreamDestination().stream);
+  });
+  await page.goto("/#/playground?stream=audio-meter");
+  await page.getByLabel("Source").selectOption("Microphone");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText(/delivers only silence/)).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText(/delivers only silence/)).toHaveCount(0);
+});
+
+test("keep the delay short on a slow connection", async ({ page }) => {
+  // Everything the page sends goes through a line that carries 100 kB per second.
+  await page.routeWebSocket(/\/ws/, (socket) => {
+    const server = socket.connectToServer();
+    let line = Promise.resolve();
+    socket.onMessage((message) => {
+      line = line.then(async () => {
+        await new Promise((resolve) => setTimeout(resolve, message.length / 100));
+        server.send(message);
+      });
+    });
+  });
+  await page.goto("/#/playground?stream=edges");
+  await page.getByLabel("Source").selectOption("Camera");
+  await page.getByLabel("Frames per second").fill("60");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText(/Slow connection: about .* of 60 frames per second/)).toBeVisible();
+  await page.waitForTimeout(3000); // without a limit, the delay would have grown to seconds
+  await expect(readout(page, "Round trip")).toHaveText(/^\d{1,3}(\.\d+)? ms$/);
   await page.getByRole("button", { name: "Stop" }).click();
 });
 

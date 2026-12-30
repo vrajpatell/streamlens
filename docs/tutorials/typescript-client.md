@@ -28,11 +28,30 @@ const canvas = document.createElement("canvas");
 canvas.width = 640;
 canvas.height = 480;
 
+let waiting = 0;
 setInterval(() => {
+  if (waiting >= 3) return; // the connection is behind
+  waiting++;
   canvas.getContext("2d")?.drawImage(video, 0, 0, 640, 480);
-  canvas.toBlob((blob) => blob && session.sendImage(blob), "image/jpeg", 0.8);
+  canvas.toBlob(
+    async (blob) => {
+      try {
+        if (blob) await session.sendImage(blob);
+        await session.ping(); // answered once the server has received the image
+      } catch {
+        // The connection was lost; the client reconnects.
+      } finally {
+        waiting--;
+      }
+    },
+    "image/jpeg",
+    0.8,
+  );
 }, 100);
 ```
+
+Without the limit, a slow connection would queue images, and results would describe an ever older
+past.
 
 A page served from another address must be allowed by the server:
 

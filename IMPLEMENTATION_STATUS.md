@@ -26,8 +26,8 @@ For the design see [docs/architecture.md](docs/architecture.md); for the reasons
 | pytest, Python 3.13 with Gradio 6 | 437 passed, 9 skipped because of missing packages |
 | Integration suites with Transformers, Hub, Datasets, ONNX, Trackio, Gradio 5, FastRTC | 49 passed |
 | ONNX and Hub suites with real packages, Python 3.13 | 14 passed |
-| Vitest: dashboard / client | 25 / 36 passed |
-| Playwright, Chromium, three viewports, light and dark | 56 passed |
+| Vitest: dashboard / client | 33 / 37 passed |
+| Playwright, Chromium, three viewports, light and dark | 58 passed |
 | Ruff, mypy strict, ESLint, Prettier, `tsc`, generated types | clean |
 | Documentation build, strict | clean |
 | Wheel in clean environments: core only and `[ui]` | works |
