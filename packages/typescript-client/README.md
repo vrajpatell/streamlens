@@ -48,6 +48,8 @@ const result = await session.predict("Tell me a story", {
   `predict()` reject; everything else arrives as an `error` or `closed` event.
 - **Validation.** Every server message is checked against the schema generated from the Python
   models. Unknown extra fields are accepted.
+- **Slow connections.** `await session.ping()` resolves once the server has received every input
+  sent before. Limit how many inputs wait for it to keep live results current.
 - **Latency.** `latency` events are round trips measured on one clock. The package does not report
   one-way network latency because browser and server clocks are not synchronized.
 

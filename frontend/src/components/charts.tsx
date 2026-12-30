@@ -253,7 +253,7 @@ export function LineChart({
       </div>
       <figcaption id={hint} className="text-xs text-faint">
         {clipped > 0 &&
-          `${number(clipped)} spikes reach above the scale, up to ${format(Math.max(...data.flatMap((c) => c.values.map((v) => v ?? 0))))}. `}
+          `${number(clipped)} ${clipped === 1 ? "spike reaches" : "spikes reach"} above the scale, up to ${format(Math.max(...data.flatMap((c) => c.values.map((v) => v ?? 0))))}. `}
         <span className="sr-only">Use the arrow keys to read values.</span>
       </figcaption>
       <TableView

@@ -64,6 +64,11 @@ async def test_agent_workflow_in_process(seeded: tuple[sl.Store, str, str]) -> N
             "find_first_divergence", baseline=baseline, candidate=baseline, confidence_tolerance=0.5
         )
         assert not loose["diverged"]
+        labels = await call(
+            "compare_runs", baseline=baseline, candidate=candidate, labels_above=0.5
+        )
+        assert labels["tolerance"]["labels_above"] == 0.5
+        assert labels["first_divergence"]["message"] == "label 'square' became 'nothing'"
         failed = await call("get_failed_events", session="broken", limit=2)
         assert len(failed["events"]) == 2 and failed["more"]
         assert "ValueError" in failed["events"][0]["error"]["exception"]

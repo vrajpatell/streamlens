@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import numpy as np
-from fastapi import APIRouter, Query, UploadFile
+from fastapi import APIRouter, Depends, Query, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
@@ -124,6 +125,8 @@ class InvestigationRequest(_Request):
     #: Recorded run of a stream of this server; its suspected causes are tested.
     candidate: str
     confidence: float | None = Field(None, ge=0)
+    #: Compare only labels with a score above this. For predictions.
+    labels_above: float | None = Field(None, ge=0)
 
 
 class AnnotationRequest(_Request):
@@ -131,8 +134,19 @@ class AnnotationRequest(_Request):
     seq: int | None = None
 
 
-def _tolerance(confidence: float | None) -> Tolerance:
-    return Tolerance() if confidence is None else Tolerance(confidence=confidence)
+def _tolerance(confidence: float | None, labels_above: float | None = None) -> Tolerance:
+    tolerance = Tolerance(labels_above=labels_above)
+    return tolerance if confidence is None else replace(tolerance, confidence=confidence)
+
+
+def _query_tolerance(
+    confidence: Annotated[float | None, Query(ge=0)] = None,
+    labels_above: Annotated[float | None, Query(ge=0)] = None,
+) -> Tolerance:
+    return _tolerance(confidence, labels_above)
+
+
+QueryTolerance = Annotated[Tolerance, Depends(_query_tolerance)]
 
 
 def create_router(hub: SessionHub, jobs: JobRunner) -> APIRouter:
@@ -335,41 +349,30 @@ def create_router(hub: SessionHub, jobs: JobRunner) -> APIRouter:
 
     # -- comparison and replay -----------------------------------------------------------
 
-    def compare_sessions(
-        baseline: str, candidate: str, confidence: float | None
-    ) -> RegressionReport:
-        return diff_sessions(
-            session(baseline), session(candidate), tolerance=_tolerance(confidence)
-        )
-
     @router.get("/compare")
-    def compare(
-        baseline: str, candidate: str, confidence: Annotated[float | None, Query(ge=0)] = None
-    ) -> RegressionReport:
-        return compare_sessions(baseline, candidate, confidence)
+    def compare(baseline: str, candidate: str, tolerance: QueryTolerance) -> RegressionReport:
+        return diff_sessions(session(baseline), session(candidate), tolerance=tolerance)
 
     @router.get("/compare/report.md")
     def compare_report(
-        baseline: str, candidate: str, confidence: Annotated[float | None, Query(ge=0)] = None
+        baseline: str, candidate: str, tolerance: QueryTolerance
     ) -> PlainTextResponse:
         from streamlens.evaluation.report import environment_markdown, regression_markdown
 
-        report = compare_sessions(baseline, candidate, confidence)
+        report = compare(baseline, candidate, tolerance)
         environment = environment_markdown(session(candidate).record.environment)
         return _markdown(f"{regression_markdown(report)}\n{environment}\n", "regression-report.md")
 
     @router.get("/investigate")
-    def explain(
-        baseline: str, candidate: str, confidence: Annotated[float | None, Query(ge=0)] = None
-    ) -> Investigation:
+    def explain(baseline: str, candidate: str, tolerance: QueryTolerance) -> Investigation:
         """Measure what sets the changed frames apart. Runs no model."""
-        return investigate(session(baseline), session(candidate), tolerance=_tolerance(confidence))
+        return investigate(session(baseline), session(candidate), tolerance=tolerance)
 
     @router.get("/investigate/report.md")
     def explain_report(
-        baseline: str, candidate: str, confidence: Annotated[float | None, Query(ge=0)] = None
+        baseline: str, candidate: str, tolerance: QueryTolerance
     ) -> PlainTextResponse:
-        return _markdown(explain(baseline, candidate, confidence).to_markdown(), "investigation.md")
+        return _markdown(explain(baseline, candidate, tolerance).to_markdown(), "investigation.md")
 
     @router.post("/investigations", status_code=202)
     async def test_causes(body: InvestigationRequest) -> Job:
@@ -386,7 +389,7 @@ def create_router(hub: SessionHub, jobs: JobRunner) -> APIRouter:
                 baseline,
                 candidate,
                 model=definition,
-                tolerance=_tolerance(body.confidence),
+                tolerance=_tolerance(body.confidence, body.labels_above),
                 executors=hub.app.executors,
             )
             return report.model_dump(mode="json")

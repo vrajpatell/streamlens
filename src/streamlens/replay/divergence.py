@@ -39,6 +39,10 @@ class Tolerance:
     #: score would look like a lost object. By default the ``score_threshold`` recorded with
     #: the baseline model, if any.
     min_score: float | None = None
+    #: Compare only which labels a prediction contains with a score above this, and ignore scores,
+    #: boxes, and how often a label occurs. A label counts as changed when it is above in one run
+    #: only and its best score differs by more than ``confidence``.
+    labels_above: float | None = None
     #: Median processing time may grow by this fraction ...
     latency: float = 0.25
     #: ... and by at least this many milliseconds, over at least ``min_samples`` frames.
@@ -112,6 +116,8 @@ def compare_outputs(
 def _compare_predictions(
     baseline: list[dict[str, Any]], candidate: list[dict[str, Any]], tol: Tolerance
 ) -> tuple[Difference | None, float | None]:
+    if tol.labels_above is not None:
+        return _compare_labels(baseline, candidate, tol, tol.labels_above)
     if any("box" in p for p in (*baseline, *candidate)) and max(len(baseline), len(candidate)) > 1:
         return _compare_detections(baseline, candidate, tol)
     first, second = _top(baseline), _top(candidate)
@@ -138,6 +144,44 @@ def _compare_predictions(
             delta,
         )
     return _box_change(first, second, tol), delta
+
+
+def _compare_labels(
+    baseline: list[dict[str, Any]], candidate: list[dict[str, Any]], tol: Tolerance, above: float
+) -> tuple[Difference | None, float | None]:
+    before, after = _best_scores(baseline), _best_scores(candidate)
+    # A label that is missing can have scored up to the model's own threshold.
+    unseen = min(tol.min_score or 0.0, above)
+    lost: dict[str, float] = {}
+    gained: dict[str, float] = {}
+    for label in {**before, **after}:
+        a, b = before.get(label, unseen), after.get(label, unseen)
+        if (a > above) != (b > above) and abs(a - b) > tol.confidence:
+            (lost if a > b else gained)[label] = abs(a - b)
+    shared = [abs(before[label] - after[label]) for label in before.keys() & after.keys()]
+    delta = max(shared, default=None)
+    if not lost and not gained:
+        return None, delta
+    # The clearest change describes the frame.
+    old = max(lost, key=lost.__getitem__, default=None)
+    new = max(gained, key=gained.__getitem__, default=None)
+    if old is not None and new is not None:
+        message = f"label '{old}' became '{new}'"
+    elif old is not None:
+        message = f"label '{old}' is no longer above {above:g}"
+    else:
+        message = f"label '{new}' is now above {above:g}"
+    return Difference("label", message, max([*lost.values(), *gained.values()])), delta
+
+
+def _best_scores(predictions: list[dict[str, Any]]) -> dict[str, float]:
+    """The highest score of each label. A label without a score is certain."""
+    best: dict[str, float] = {}
+    for prediction in predictions:
+        score = prediction.get("score")
+        score = 1.0 if score is None else float(score)
+        best[prediction["label"]] = max(score, best.get(prediction["label"], score))
+    return best
 
 
 def _box_change(first: dict[str, Any], second: dict[str, Any], tol: Tolerance) -> Difference | None:
@@ -362,6 +406,10 @@ def diff_frames(
     ``on_compared`` is called for every frame that has a baseline output to compare against.
     """
     tol = tolerance or Tolerance()
+    if tol.labels_above is not None and (kind != "predictions" or comparator is not None):
+        raise ConfigurationError(
+            "labels_above works only for predictions, and not together with a comparator."
+        )
     if comparator is not None:
         try:
             inspect.signature(comparator).bind(None, None)

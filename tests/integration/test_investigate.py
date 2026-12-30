@@ -88,6 +88,27 @@ def test_the_suggested_regression_test_works(
                 check(120, tmp_path / name)
 
 
+def test_small_changes_in_every_frame_can_be_left_out(dimmed: sl.Session) -> None:
+    def unsteady(frame: Any) -> list[dict[str, Any]]:
+        """Fails in the dark like the demo, and scores everything differently."""
+        return [{**p, "score": p["score"] * 0.8} for p in classify_shapes_fixed(frame)]
+
+    everything = dimmed.replay(unsteady, record=False).investigate(test=False)
+    assert everything.divergent == everything.compared and not everything.suspicions
+    assert "labels_above" in everything.limits[0]
+
+    tolerance = sl.Tolerance(labels_above=0.5)
+    report = dimmed.replay(unsteady, record=False, tolerance=tolerance).investigate()
+    assert report.first_divergence == 120
+    cause = report.suspicions[0]
+    assert cause.factor == "brightness" and cause.experiment is not None
+    assert cause.experiment.outcome == "supported"
+    assert not any("labels_above" in limit for limit in report.limits)
+    text = report.to_markdown()
+    assert "Only labels with a score above 0.5 were compared." in text
+    assert "record=False, tolerance=sl.Tolerance(labels_above=0.5))" in text  # suggested test
+
+
 def test_an_experiment_refutes_a_coincidence(dimmed: sl.Session) -> None:
     def broken_after_an_hour(frame: np.ndarray, ctx: sl.Context) -> list[dict[str, Any]]:
         # Fails exactly when the light goes down, but not because of it.

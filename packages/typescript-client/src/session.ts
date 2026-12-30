@@ -102,6 +102,7 @@ export class Session {
   #images: Promise<void> = Promise.resolve();
   #attempts = 0;
   #pingId = 0;
+  #pings = new Map<number, PromiseWithResolvers<number>>();
   #stopping: ClientMessage | undefined;
   #timers = new Set<ReturnType<typeof setTimeout>>();
   #ticker: ReturnType<typeof setInterval> | undefined;
@@ -248,6 +249,19 @@ export class Session {
   }
 
   /**
+   * Milliseconds until the server answers. Messages arrive in order, so the answer also confirms
+   * every input sent before. While {@link pendingInputs} is 0, that makes it possible to send only
+   * as much as the connection carries, whatever the model does. Rejects if the connection is lost.
+   */
+  ping(): Promise<number> {
+    const id = this.#pingId;
+    const answer = Promise.withResolvers<number>();
+    if (this.#ping()) this.#pings.set(id, answer);
+    else answer.reject(new ConnectionError("There is no connection."));
+    return answer.promise;
+  }
+
+  /**
    * End the session and wait for the server's confirmation.
    *
    * With `drain` (the default) queued inputs are finished first.
@@ -364,6 +378,7 @@ export class Session {
   #lost(event: CloseEvent): void {
     if (this.#state === "closed") return;
     clearInterval(this.#ticker);
+    this.#failPings();
     const reason = event.reason ? `: ${event.reason}` : "";
     if (this.#state === "connecting") {
       // A session that never started has nothing to resume, so the caller decides what to do.
@@ -410,6 +425,8 @@ export class Session {
         this.#emit("metrics", { ...event.metrics, undelivered: event.undelivered });
         break;
       case "pong":
+        this.#pings.get(event.id)?.resolve(now() - event.client_ts);
+        this.#pings.delete(event.id);
         this.#emit("latency", { roundTripMs: now() - event.client_ts });
         break;
       case "error": {
@@ -428,8 +445,15 @@ export class Session {
     }
   }
 
-  #ping(): void {
-    this.#transmit(encodeFrame({ type: "ping", id: this.#pingId++, client_ts: now() }));
+  #ping(): boolean {
+    return this.#transmit(encodeFrame({ type: "ping", id: this.#pingId++, client_ts: now() }));
+  }
+
+  #failPings(): void {
+    for (const { reject } of this.#pings.values()) {
+      reject(new ConnectionError("The connection was lost."));
+    }
+    this.#pings.clear();
   }
 
   #open(event: ReadyEvent): void {
@@ -465,6 +489,7 @@ export class Session {
     if (this.#state === "closed") return;
     this.#setState("closed");
     clearInterval(this.#ticker);
+    this.#failPings();
     for (const timer of this.#timers) clearTimeout(timer);
     this.#timers.clear();
     this.#pending = [];

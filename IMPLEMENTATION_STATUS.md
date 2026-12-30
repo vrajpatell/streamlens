@@ -22,12 +22,12 @@ For the design see [docs/architecture.md](docs/architecture.md); for the reasons
 
 | Check | Result |
 |---|---|
-| pytest, Python 3.12 | 460 passed, 11 modules or tests skipped because of missing packages |
+| pytest, Python 3.12 | 463 passed, 11 modules or tests skipped because of missing packages |
 | pytest, Python 3.13 with Gradio 6 | 437 passed, 9 skipped because of missing packages |
 | Integration suites with Transformers, Hub, Datasets, ONNX, Trackio, Gradio 5, FastRTC | 49 passed |
 | ONNX and Hub suites with real packages, Python 3.13 | 14 passed |
-| Vitest: dashboard / client | 25 / 36 passed |
-| Playwright, Chromium, three viewports, light and dark | 55 passed |
+| Vitest: dashboard / client | 33 / 37 passed |
+| Playwright, Chromium, three viewports, light and dark | 58 passed |
 | Ruff, mypy strict, ESLint, Prettier, `tsc`, generated types | clean |
 | Documentation build, strict | clean |
 | Wheel in clean environments: core only and `[ui]` | works |
@@ -46,10 +46,13 @@ Playground and then on the Replay page (60 frames, 320 pixels, 4 shared CPU core
 
 - 40 of 60 outputs differ with the default tolerances, 11 of them in the labels.
 - The 8-bit version was not reliably faster on this processor, only smaller.
-- The investigation named no cause for these differences. For a deliberately broken preprocessing
-  step it named brightness only with a comparator that looks at confident labels; with the default
-  tolerances every frame differed, so there was nothing to compare. See
-  [Custom comparison](docs/guides/replay.md#custom-comparison).
+- The investigation named no cause for these differences. Compared by labels above 0.7 only, 4 of the
+  60 outputs differ.
+- A deliberately broken preprocessing step was tried on a similar clip that gets darker halfway. With
+  the default tolerances all 60 frames differed, so there was nothing to compare. With
+  [`labels_above`](docs/guides/replay.md#compare-only-the-labels) at 0.6, 0.7, and 0.8 the
+  investigation named dark images first. Its experiment supported that only partly, because
+  brightening the dark frames restored 5 of 39, 11 of 38, and 28 of 40 of them.
 
 ## Not verified
 

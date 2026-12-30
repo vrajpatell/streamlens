@@ -117,6 +117,23 @@ describe("inputs", () => {
     });
   });
 
+  it("confirms with a ping that everything before it arrived", async () => {
+    const session = await connected();
+    const latency = vi.fn();
+    session.on("latency", latency);
+    const first = session.ping();
+    const second = session.ping();
+    const [a, b] = FakeSocket.last.sent.slice(-2) as unknown as { id: number; client_ts: number }[];
+    vi.advanceTimersByTime(30);
+    FakeSocket.last.event({ ...ready(-1), type: "pong", id: a?.id, client_ts: a?.client_ts });
+    await expect(first).resolves.toBe(30);
+    expect(latency).toHaveBeenCalledWith({ roundTripMs: 30 });
+    expect(b?.id).not.toBe(a?.id);
+    FakeSocket.last.drop();
+    await expect(second).rejects.toBeInstanceOf(ConnectionError);
+    await expect(session.ping()).rejects.toBeInstanceOf(ConnectionError);
+  });
+
   it("holds inputs back while the socket is congested, dropping the oldest", async () => {
     const session = await connected({ maxPendingInputs: 2, maxBufferedBytes: 10 });
     const dropped: number[] = [];

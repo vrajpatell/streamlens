@@ -28,10 +28,19 @@ import { useRoute } from "../lib/router";
 import { FrameFacts } from "./SessionDetail";
 import { Why } from "./Why";
 
+/** Offered as the lowest score of a label that counts. */
+const SCORES = [0.5, 0.6, 0.7, 0.8, 0.9];
+
+function scoreOf(text: string | null): number | undefined {
+  const score = Number(text ?? "");
+  return text && Number.isFinite(score) && score >= 0 ? score : undefined;
+}
+
 export function Replay({ info }: { info: ServerInfo }) {
   const { params, setParams } = useRoute();
   const baseline = params.get("baseline") ?? "";
   const candidate = params.get("candidate") ?? "";
+  const labelsAbove = scoreOf(params.get("labels"));
   const sessions = useLoad("replay sessions", (signal) => api.sessions({ limit: 500 }, signal));
   const originals = sessions.data?.sessions.filter((s) => s.kind !== "replay") ?? [];
   const chosen = sessions.data?.sessions.find((s) => s.id === baseline);
@@ -64,7 +73,12 @@ export function Replay({ info }: { info: ServerInfo }) {
                 className="field"
                 value={baseline}
                 onChange={(e) =>
-                  setParams({ baseline: e.target.value, candidate: null, frame: null })
+                  setParams({
+                    baseline: e.target.value,
+                    candidate: null,
+                    labels: null,
+                    frame: null,
+                  })
                 }
               >
                 <option value="">Choose…</option>
@@ -97,6 +111,29 @@ export function Replay({ info }: { info: ServerInfo }) {
             )}
           </Field>
         </div>
+        {chosen?.output_kind === "predictions" && candidate && (
+          <div className="w-full max-w-72">
+            <Field label="What to compare">
+              {(id) => (
+                <select
+                  id={id}
+                  className="field"
+                  value={labelsAbove ?? ""}
+                  onChange={(e) => setParams({ labels: e.target.value || null, frame: null })}
+                >
+                  <option value="">Labels, scores, and boxes</option>
+                  {[...new Set([...SCORES, ...(labelsAbove === undefined ? [] : [labelsAbove])])]
+                    .sort()
+                    .map((score) => (
+                      <option key={score} value={score}>
+                        Only labels scored above {score}
+                      </option>
+                    ))}
+                </select>
+              )}
+            </Field>
+          </div>
+        )}
         {chosen && !info.read_only && (
           <NewReplay
             key={chosen.id}
@@ -111,7 +148,8 @@ export function Replay({ info }: { info: ServerInfo }) {
       </div>
       {baseline && candidate ? (
         <Debugger
-          key={`${baseline} ${candidate}`}
+          key={`${baseline} ${candidate} ${labelsAbove}`}
+          labelsAbove={labelsAbove}
           info={info}
           baseline={baseline}
           candidate={candidate}
@@ -199,6 +237,7 @@ function NewReplay({
 
 interface Pair {
   info: ServerInfo;
+  labelsAbove: number | undefined;
   report: RegressionReport;
   first: Timeline;
   second: Timeline;
@@ -207,26 +246,31 @@ interface Pair {
 
 function Debugger({
   info,
+  labelsAbove,
   baseline,
   candidate,
 }: {
   info: ServerInfo;
+  labelsAbove: number | undefined;
   baseline: string;
   candidate: string;
 }) {
-  const { data, error, reload } = useLoad(`${baseline} ${candidate}`, async (signal) => {
-    const [report, first, second, a, b] = await Promise.all([
-      api.compare(baseline, candidate, signal),
-      api.timeline(baseline, signal),
-      api.timeline(candidate, signal),
-      api.session(baseline, signal),
-      api.session(candidate, signal),
-    ]);
-    return { report, first, second, names: [a, b] } satisfies Omit<Pair, "info">;
-  });
+  const { data, error, reload } = useLoad(
+    `${baseline} ${candidate} ${labelsAbove}`,
+    async (signal) => {
+      const [report, first, second, a, b] = await Promise.all([
+        api.compare({ baseline, candidate, labels_above: labelsAbove }, signal),
+        api.timeline(baseline, signal),
+        api.timeline(candidate, signal),
+        api.session(baseline, signal),
+        api.session(candidate, signal),
+      ]);
+      return { report, first, second, names: [a, b] } satisfies Omit<Pair, "info" | "labelsAbove">;
+    },
+  );
   if (error) return <ErrorNote error={asError(error)} onRetry={reload} />;
   if (!data) return <p className="text-soft">Comparing frames…</p>;
-  return <Result info={info} {...data} />;
+  return <Result info={info} labelsAbove={labelsAbove} {...data} />;
 }
 
 export function divergentIndexes(seqs: number[], ranges: [number, number][]): Set<number> {
@@ -240,7 +284,7 @@ export function divergentIndexes(seqs: number[], ranges: [number, number][]): Se
   return result;
 }
 
-function Result({ info, report, first, second, names }: Pair) {
+function Result({ info, labelsAbove, report, first, second, names }: Pair) {
   const { params, setParams } = useRoute();
   const seqs = useMemo(
     () => [...new Set([...first.points, ...second.points].map((p) => p.seq))].sort((a, b) => a - b),
@@ -326,12 +370,13 @@ function Result({ info, report, first, second, names }: Pair) {
 
   return (
     <>
-      <Verdict report={report} baseline={names[0]} candidate={names[1]} />
+      <Verdict report={report} baseline={names[0]} candidate={names[1]} labelsAbove={labelsAbove} />
       {(report.divergent > 0 || report.latency?.regression) && (
         <Why
           info={info}
           baseline={names[0]}
           candidate={names[1]}
+          labelsAbove={labelsAbove}
           seq={seq}
           onSelect={(frame) => setParams({ frame })}
         />
@@ -396,10 +441,12 @@ function Verdict({
   report,
   baseline,
   candidate,
+  labelsAbove,
 }: {
   report: RegressionReport;
   baseline: SessionRecord;
   candidate: SessionRecord;
+  labelsAbove: number | undefined;
 }) {
   const latency = report.latency;
   return (
@@ -412,7 +459,11 @@ function Verdict({
       actions={
         <a
           className={linkClass}
-          href={url("/compare/report.md", { baseline: baseline.id, candidate: candidate.id })}
+          href={url("/compare/report.md", {
+            baseline: baseline.id,
+            candidate: candidate.id,
+            labels_above: labelsAbove,
+          })}
         >
           Download report
         </a>

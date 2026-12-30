@@ -15,6 +15,17 @@ Start with `streamlens doctor`.
     `http://192.168.1.5:7860` does not qualify. Check the permission in the address bar and that
     no other program uses the camera. The *Generated* source works without a device.
 
+**The microphone delivers only silence**
+:   The browser opened a microphone, but no sound arrives from it. It may be muted by a key or in the
+    system settings, or it may be the wrong one: press **Stop** and choose another under
+    **Microphone**. The input panel shows how loud it is.
+
+**"Slow connection" with the camera**
+:   The images do not fit through your upload. The Playground then skips frames, so that the delay
+    stays short, and makes images smaller, down to 320 pixels. The model sees these smaller images.
+    To always get the full size, untick **Send smaller images if the connection is slow** under
+    *Queue settings*. Running StreamLens on your own computer avoids the upload.
+
 **"Origin is not allowed" (403) or "Host is not allowed" (421)**
 :   The page or proxy uses an address the server does not know. Add it to `allowed_origins` or
     `allowed_hosts`; see [deployment](guides/deployment.md).

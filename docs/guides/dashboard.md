@@ -20,6 +20,16 @@ only. In demo mode a label says so.
 
 ![Playground running the shape classifier](../images/playground-dark.png)
 
+## Use the microphone or a camera
+
+- The input panel shows which microphone is used and how loud it is. Choose another one in the setup;
+  browsers list them after access was allowed once.
+- The browser's noise suppression and automatic volume are off, so the stream gets what the microphone
+  hears.
+- If the connection cannot carry all camera images, frames are skipped and images get smaller. A
+  message says how many are sent and at what size. See
+  [Troubleshooting](../troubleshooting.md).
+
 ## Use a video file
 
 Choose **Video file** as the source and pick a file. Your browser opens it and sends the frames

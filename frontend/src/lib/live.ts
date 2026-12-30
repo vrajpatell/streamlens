@@ -11,6 +11,7 @@ import {
 } from "@streamlens/client";
 import { useSyncExternalStore } from "react";
 import { base } from "./api";
+import { decibels, samplesOf } from "./audio";
 import { asError } from "./hooks";
 import { isPredictions } from "./predictions";
 
@@ -51,6 +52,13 @@ export function agreement(a: LivePoint[], b: LivePoint[]): { same: number; both:
   return { same, both };
 }
 
+/** The newest input that every run has answered; undefined if there is none. */
+export function newestShared(runs: { seq: number }[][]): number | undefined {
+  const [first = [], ...others] = runs;
+  const sets = others.map((run) => new Set(run.map((p) => p.seq)));
+  return first.findLast((p) => sets.every((set) => set.has(p.seq)))?.seq;
+}
+
 export interface LiveEvent {
   id: number;
   at: number;
@@ -71,12 +79,20 @@ export interface Turn {
 const MAX_POINTS = 600;
 const MAX_EVENTS = 200;
 const MAX_TURNS = 50;
+/** Two runs of one source are up to a second or so apart. */
+const MAX_RECENT = 60;
+const MAX_LEVELS = 100;
 
 export interface LiveSnapshot {
   state: SessionState | "idle";
   session: Session | undefined;
   prediction: Prediction | undefined;
   input: InputPreview | undefined;
+  /** The latest results and inputs, to show two runs at the same input. */
+  recent: Prediction[];
+  inputs: InputPreview[];
+  /** Loudness of the latest chunks of audio, in decibels. */
+  levels: number[];
   metrics: (MetricsSnapshot & { undelivered: number }) | undefined;
   roundTripMs: number | undefined;
   points: LivePoint[];
@@ -91,6 +107,9 @@ const idle = (): LiveSnapshot => ({
   session: undefined,
   prediction: undefined,
   input: undefined,
+  recent: [],
+  inputs: [],
+  levels: [],
   metrics: undefined,
   roundTripMs: undefined,
   points: [],
@@ -160,13 +179,21 @@ export class LiveRun {
     this.#update({ turns: push(turns, turn, MAX_TURNS) });
   }
 
+  /** Remember how loud a chunk of the input is. */
+  hear(samples: Float32Array): void {
+    this.#update({ levels: push(this.#snapshot.levels, decibels(samples), MAX_LEVELS) });
+  }
+
   #attach(session: Session): void {
     this.#update({ session, state: session.state });
     session.on("state", (state) => {
       this.#log("state", `Connection ${state}`);
       this.#update({ state });
     });
-    session.on("input", (input) => this.#update({ input }));
+    session.on("input", (input) => {
+      if (input.media?.type.startsWith("audio/")) this.hear(samplesOf(input.media));
+      this.#update({ input, inputs: push(this.#snapshot.inputs, input, MAX_RECENT) });
+    });
     session.on("metrics", (metrics) => this.#update({ metrics }));
     session.on("latency", ({ roundTripMs }) => this.#update({ roundTripMs }));
     session.on("dropped", (event) => {
@@ -196,8 +223,10 @@ export class LiveRun {
         answer: status === "ok" ? answerOf(prediction.payload) : undefined,
       };
       this.#update({ points: push(this.#snapshot.points, point, MAX_POINTS) });
-      if (status === "ok") this.#update({ prediction });
-      else this.#log("error", error?.message ?? status, seq);
+      if (status === "ok") {
+        const recent = push(this.#snapshot.recent, prediction, MAX_RECENT);
+        this.#update({ prediction, recent });
+      } else this.#log("error", error?.message ?? status, seq);
       const answer = typeof prediction.payload === "string" ? prediction.payload : undefined;
       this.#turn(seq, {
         status,

@@ -1,7 +1,7 @@
 import type { ConnectOptions } from "@streamlens/client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LineChart } from "../components/charts";
-import { MediaCanvas, Value, useAudioPlayer } from "../components/payload";
+import { Loudness, MediaCanvas, Value, useAudioPlayer } from "../components/payload";
 import {
   Button,
   Check,
@@ -18,18 +18,29 @@ import {
 } from "../components/ui";
 import type { ServerInfo, StreamInfo } from "../generated/api";
 import { api } from "../lib/api";
+import { isSilent } from "../lib/audio";
 import {
   captureCamera,
   captureMicrophone,
   explainMediaError,
+  listMicrophones,
   openCamera,
   sendVideo,
   showPreview,
   type Capture,
+  type Microphone,
 } from "../lib/capture";
+import type { Pace } from "../lib/flow";
 import { ms, number, percent } from "../lib/format";
 import { asError, useLoad } from "../lib/hooks";
-import { agreement, LiveRun, useLiveRun, type LiveEvent, type LiveSnapshot } from "../lib/live";
+import {
+  agreement,
+  LiveRun,
+  newestShared,
+  useLiveRun,
+  type LiveEvent,
+  type LiveSnapshot,
+} from "../lib/live";
 import { link, useRoute } from "../lib/router";
 
 type Source = "device" | "synthetic" | "video" | "session" | "manual";
@@ -65,6 +76,8 @@ interface Settings {
   fps: number;
   width: number;
   dim: boolean;
+  /** Send smaller images over a slow connection. */
+  shrink: boolean;
 }
 
 export function Playground({ info }: { info: ServerInfo }) {
@@ -111,6 +124,7 @@ function Workbench({
     fps: 15,
     width: 640,
     dim: false,
+    shrink: true,
   });
   const [record, setRecord] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -120,6 +134,10 @@ function Workbench({
   const [paused, setPaused] = useState(false);
   const [preview, setPreview] = useState<HTMLVideoElement>();
   const [video, setVideo] = useState<File>();
+  const [microphones, setMicrophones] = useState<Microphone[]>([]);
+  const [microphone, setMicrophone] = useState("");
+  const [microphoneName, setMicrophoneName] = useState("");
+  const [pace, setPace] = useState<Pace>();
   const [rivalName, setRivalName] = useState("");
   const [run] = useState(() => new LiveRun());
   const [rivalRun] = useState(() => new LiveRun());
@@ -159,6 +177,24 @@ function Workbench({
     });
   }, [live, stream.output, playChunk]);
 
+  const usesMicrophone = source === "device" && kind === "audio";
+  useEffect(() => {
+    if (!usesMicrophone) return;
+    let current = true;
+    const refresh = async (): Promise<void> => {
+      const found = await listMicrophones();
+      if (current) setMicrophones(found);
+    };
+    void refresh();
+    const media = navigator.mediaDevices as MediaDevices | undefined;
+    const onChange = (): void => void refresh();
+    media?.addEventListener("devicechange", onChange);
+    return () => {
+      current = false;
+      media?.removeEventListener("devicechange", onChange);
+    };
+  }, [usesMicrophone, active]); // starting may be what makes the names available
+
   const stop = async (): Promise<void> => {
     await Promise.all([run.stop(), rivalRun.stop()]);
   };
@@ -174,6 +210,7 @@ function Workbench({
     setProblem(undefined);
     setPaused(false);
     setPreview(undefined);
+    setPace(undefined);
     let camera: MediaStream | undefined;
     try {
       // Ask for the camera first: a denied permission should not leave a session behind.
@@ -238,8 +275,20 @@ function Workbench({
             void stop();
           });
         started = file;
-      } else if (camera) started = await captureCamera(sessions, camera, settings);
-      else started = await captureMicrophone(sessions);
+      } else if (camera) {
+        // Waiting for the model must not look like a slow connection.
+        const shrink = settings.shrink && settings.backpressure !== "block";
+        started = await captureCamera(sessions, camera, { ...settings, shrink, onPace: setPace });
+      } else {
+        const opened = await captureMicrophone(sessions, {
+          device: microphone,
+          echoCancellation: stream.output === "audio" && play,
+          onChunk: (samples) => run.hear(samples),
+          onPace: setPace,
+        });
+        setMicrophoneName(opened.name);
+        started = opened;
+      }
       if (sessions.every((s) => s.state === "closed")) {
         // They ended while the device was starting, so nothing else would switch it off.
         started.stop();
@@ -303,6 +352,26 @@ function Workbench({
                 </select>
               )}
             </Field>
+            {usesMicrophone && microphones.length > 0 && (
+              <Field label="Microphone">
+                {(id) => (
+                  <select
+                    id={id}
+                    className="field"
+                    value={microphone}
+                    disabled={active}
+                    onChange={(e) => setMicrophone(e.target.value)}
+                  >
+                    <option value="">Chosen by the browser</option>
+                    {microphones.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            )}
             {source === "session" && (
               <RecordedPicker
                 kind={kind}
@@ -415,6 +484,14 @@ function Workbench({
                     )}
                   </Field>
                 )}
+                {source === "device" && kind === "image" && (
+                  <Check
+                    label="Send smaller images if the connection is slow"
+                    checked={settings.shrink}
+                    disabled={active}
+                    onChange={(shrink) => set({ shrink })}
+                  />
+                )}
                 <Field label="When the queue is full">
                   {(id) => (
                     <select
@@ -495,10 +572,22 @@ function Workbench({
         </Panel>
         <div className="flex min-w-0 flex-col gap-3">
           <StateLine lanes={lanes} paused={paused} />
+          {active && pace && <SlowConnection pace={pace} fps={settings.fps} />}
+          {active && usesMicrophone && isSilent(live.levels) && (
+            <p role="status" className="text-warn">
+              {microphoneName || "The microphone"} delivers only silence. Check that it is not
+              muted, also in the system settings, or stop and choose another one under Setup.
+            </p>
+          )}
           {source === "manual" ? (
             <Conversation live={live} run={run} kind={kind} />
           ) : (
-            <Panes lanes={lanes} kind={kind} preview={running ? preview : undefined} />
+            <Panes
+              lanes={lanes}
+              kind={kind}
+              preview={running ? preview : undefined}
+              heard={usesMicrophone ? microphoneName : "Generated or recorded audio"}
+            />
           )}
           <Measurements lanes={lanes} />
           <Events lanes={lanes} />
@@ -598,23 +687,46 @@ function StateLine({ lanes, paused }: { lanes: Lane[]; paused: boolean }) {
   );
 }
 
+/** Says what a connection leaves out, which no server-side number shows. */
+function SlowConnection({ pace: { sent, wanted, width }, fps }: { pace: Pace; fps: number }) {
+  if (sent >= wanted * 0.8) return null;
+  const share = sent / wanted;
+  return (
+    <p role="status" className="text-warn">
+      {width === undefined
+        ? `Slow connection: ${percent(1 - share)} of the audio is left out.`
+        : `Slow connection: about ${number(share * fps, 1)} of ${number(fps)} frames per second are sent, ${number(width)} pixels wide.`}
+    </p>
+  );
+}
+
 function Panes({
   lanes,
   kind,
   preview,
+  heard,
 }: {
   lanes: Lane[];
   kind: string;
   preview: HTMLVideoElement | undefined;
+  /** Where audio comes from. */
+  heard: string;
 }) {
   const input = lanes[0]?.live;
+  // Runs of the same source are some inputs apart; side by side, both show the same one.
+  const shared = lanes.length > 1 ? newestShared(lanes.map((l) => l.live.recent)) : undefined;
+  const at = <T extends { seq: number }>(recent: T[], latest: T | undefined): T | undefined =>
+    shared === undefined ? latest : (recent.find((p) => p.seq === shared) ?? latest);
+  const frame = input && at(input.inputs, input.input)?.media;
   return (
     <div className={`grid gap-3 ${lanes.length > 1 ? "lg:grid-cols-3" : "xl:grid-cols-2"}`}>
       <Panel title="Input">
         {preview ? (
           <Preview video={preview} />
-        ) : input?.input?.media ? (
-          <MediaCanvas media={input.input.media} label="Current input frame" />
+        ) : kind === "audio" && input && input.levels.length > 0 ? (
+          <Loudness levels={input.levels} name={heard} />
+        ) : frame?.type.startsWith("image/") ? (
+          <MediaCanvas media={frame} label="Current input frame" />
         ) : (
           <Empty>
             {kind === "audio" && input?.state === "open"
@@ -623,23 +735,26 @@ function Panes({
           </Empty>
         )}
       </Panel>
-      {lanes.map(({ stream, live: { prediction } }) => (
-        <Panel key={stream.name} title={lanes.length > 1 ? stream.name : "Output"}>
-          {prediction ? (
-            <div className="flex flex-col gap-3">
-              {prediction.media?.type.startsWith("image/") && (
-                <MediaCanvas media={prediction.media} label="Annotated output frame" />
-              )}
-              {stream.output !== "image" && stream.output !== "audio" && (
-                <Value value={prediction.payload} />
-              )}
-              {stream.output === "audio" && <p>Audio chunk {number(prediction.seq)} received.</p>}
-            </div>
-          ) : (
-            <Empty>Results appear here.</Empty>
-          )}
-        </Panel>
-      ))}
+      {lanes.map(({ stream, live }) => {
+        const prediction = at(live.recent, live.prediction);
+        return (
+          <Panel key={stream.name} title={lanes.length > 1 ? stream.name : "Output"}>
+            {prediction ? (
+              <div className="flex flex-col gap-3">
+                {prediction.media?.type.startsWith("image/") && (
+                  <MediaCanvas media={prediction.media} label="Annotated output frame" />
+                )}
+                {stream.output !== "image" && stream.output !== "audio" && (
+                  <Value value={prediction.payload} />
+                )}
+                {stream.output === "audio" && <p>Audio chunk {number(prediction.seq)} received.</p>}
+              </div>
+            ) : (
+              <Empty>Results appear here.</Empty>
+            )}
+          </Panel>
+        );
+      })}
     </div>
   );
 }
